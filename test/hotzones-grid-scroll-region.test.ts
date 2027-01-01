@@ -2,12 +2,16 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { emptyGrid, type HeatGrid } from "../src/hotzones/aggregates";
-import { HotzoneSignalPage, HotzonesIndexPage } from "../src/hotzones/pages";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const { renderPage, cleanup } = await createKitSsrRenderer("web/src/lib/HotzoneGrid.svelte");
 afterAll(cleanup);
+const index = await createKitSsrRenderer("web/src/routes/hotzones/+page.svelte");
+afterAll(index.cleanup);
+const signal = await createKitSsrRenderer("web/src/routes/hotzones/[signal]/+page.svelte");
+afterAll(signal.cleanup);
+const shortcuts = { month: "2026-09", quarter: "2026-Q3" };
 const renderKitGrid = (cells: HeatGrid, caption: string) =>
   withoutSvelteMarkers(renderPage({}, { cells, caption })).replace(/\n\s*/g, "");
 
@@ -15,9 +19,9 @@ const REGION = /<div\b[^>]*\bdata-hotzone-scroll\b[^>]*>/g;
 
 const regionsOf = (html: string) => html.match(REGION) ?? [];
 
-const expectContainedGrid = (html: string, caption: string, hook = "true") => {
+const expectContainedGrid = (html: string, caption: string) => {
   const labelled = `${caption} (hours in UTC)`;
-  const region = `<div data-hotzone-scroll="${hook}" role="region" aria-label="${labelled}" tabindex="0">`;
+  const region = `<div data-hotzone-scroll="" role="region" aria-label="${labelled}" tabindex="0">`;
   const start = html.indexOf(region);
   expect(start, `region for "${caption}"`).toBeGreaterThanOrEqual(0);
   const inner = html.slice(start + region.length);
@@ -32,13 +36,14 @@ describe("hot-zone grid scroll region", () => {
   it("Kit grid wraps one bare table in a labelled, focusable region", () => {
     const html = renderKitGrid(emptyGrid(), "Join activity for season all");
     expect(regionsOf(html)).toHaveLength(1);
-    expectContainedGrid(html, "Join activity for season all", "");
+    expectContainedGrid(html, "Join activity for season all");
     expect(html).not.toMatch(/<table\s/);
   });
 
   it("index wraps both grids, each labelled by its own caption", () => {
-    const html = String(
-      HotzonesIndexPage({
+    const html = withoutSvelteMarkers(
+      index.renderPage({
+        shortcuts,
         appUrl: "https://example.test",
         season: "all",
         joins: emptyGrid(),
@@ -46,7 +51,7 @@ describe("hot-zone grid scroll region", () => {
         eventCount: 0,
         voice: { state: "measured", cells: emptyGrid(), through: "2026-09-29T23:55:00.000Z" },
       }),
-    );
+    ).replace(/\n\s*/g, "");
     expect(regionsOf(html)).toHaveLength(2);
     expect(html.match(/<table>/g)).toHaveLength(2);
     expectContainedGrid(html, "Join activity for season all");
@@ -66,7 +71,9 @@ describe("hot-zone grid scroll region", () => {
     const cells = emptyGrid();
     const data =
       page.signal === "joins" ? { ...page, cells } : { ...page, voice: { ...page.voice, cells } };
-    const html = String(HotzoneSignalPage({ appUrl: "https://example.test", season: "all", data }));
+    const html = withoutSvelteMarkers(
+      signal.renderPage({ appUrl: "https://example.test", season: "all", shortcuts, ...data }),
+    ).replace(/\n\s*/g, "");
     expect(regionsOf(html)).toHaveLength(1);
     expectContainedGrid(html, caption);
   });

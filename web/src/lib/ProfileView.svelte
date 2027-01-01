@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { textareaInitialText } from "../../../src/admin/event-text";
 import {
   MEMBER_PROFILE_ISLAND,
   PROFILE_AVATAR_TESTID,
@@ -24,6 +25,7 @@ import {
   profileJoinedMonth,
 } from "../../../src/islands/contracts";
 import {
+  LEADERBOARD_HINT,
   PROFILE_ERROR_IDS,
   PROFILE_FIELD_IDS,
   PROFILE_SHARE_DESCRIPTION,
@@ -353,7 +355,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             id={PROFILE_FIELD_IDS.bio}
             name="bio"
             rows="4"
-            value={form.bio}
+            value={textareaInitialText(form.bio)}
             aria-invalid={errors?.bio ? "true" : undefined}
             aria-describedby={errors?.bio
               ? `${PROFILE_BIO_HINT_ID} ${PROFILE_BIO_COUNT_ID} ${PROFILE_ERROR_IDS.bio}`
@@ -371,7 +373,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             id={PROFILE_FIELD_IDS.games_text}
             name="games_text"
             rows="4"
-            value={form.games_text}
+            value={textareaInitialText(form.games_text)}
             aria-invalid={gamesError ? "true" : undefined}
             aria-describedby={gamesError
               ? `${PROFILE_GAMES_TEXT_HINT_ID} ${PROFILE_GAMES_TEXT_COUNT_ID} ${PROFILE_ERROR_IDS.games_text}`
@@ -435,8 +437,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
             </p>
           {/if}
           <p id={PRIVACY_HELP_ID} class="profile-hint">
-            After you save, hiding removes you from every member leaderboard and its counts.
-            Untick and save to show again.
+            {LEADERBOARD_HINT}
           </p>
         </section>
         <div aria-hidden="true" class="sr-only">

@@ -11,7 +11,6 @@ import {
   renderKitHotzoneStyleFixture,
   renderPeriodRequest,
   type PeriodKit,
-  type PeriodTwin,
 } from "../test/helpers/hotzone-period-picker";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -34,7 +33,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => kit?.dispose());
 
-async function fixture(page: Page, twin: PeriodTwin, populated?: boolean) {
+async function fixture(page: Page, populated?: boolean) {
   const requests: { method: string; path: string; status: number }[] = [];
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -44,7 +43,7 @@ async function fixture(page: Page, twin: PeriodTwin, populated?: boolean) {
       const path = `${url.pathname}${url.search}`;
       const result =
         populated === undefined
-          ? await renderPeriodRequest(twin, path, kit, periodNow)
+          ? await renderPeriodRequest(path, kit, periodNow)
           : renderKitHotzoneStyleFixture(kit, path, populated);
       requests.push({
         method: request.method(),
@@ -54,8 +53,7 @@ async function fixture(page: Page, twin: PeriodTwin, populated?: boolean) {
       const candidates = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap((match) =>
         match[1]!.split(/\s+/),
       );
-      const css =
-        twin === "Kit" ? `${sharedCss}\n${kitCss.build(candidates)}\n${kit.css}` : sharedCss;
+      const css = `${sharedCss}\n${kitCss.build(candidates)}\n${kit.css}`;
       expect(css).not.toContain("</style");
       return route.fulfill({
         status: result.status,
@@ -70,13 +68,13 @@ async function fixture(page: Page, twin: PeriodTwin, populated?: boolean) {
   return requests;
 }
 
-async function capture(page: Page, twin: string, path: string, width: number, state: string) {
+async function capture(page: Page, path: string, width: number, state: string) {
   if (!process.env.PERIOD_SCREENSHOT_DIR) return;
   mkdirSync(process.env.PERIOD_SCREENSHOT_DIR, { recursive: true });
   await page.screenshot({
     path: join(
       process.env.PERIOD_SCREENSHOT_DIR,
-      `${twin}-${path.replace(/\//g, "-")}-${width}-${state}.png`,
+      `Kit-${path.replace(/\//g, "-")}-${width}-${state}.png`,
     ),
     fullPage: true,
     animations: "disabled",
@@ -91,101 +89,96 @@ async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeFocused();
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  for (const path of periodPaths) {
-    for (const viewport of [
-      { width: 1280, height: 800 },
-      { width: 390, height: 844 },
-    ]) {
-      test(`${twin} ${path} ${viewport.width}: native keyboard apply, UTC shortcuts and route-local reset`, async ({
-        page,
-      }) => {
-        await page.setViewportSize(viewport);
-        const requests = await fixture(page, twin);
-        await page.goto(`${periodOrigin}${path}?season=2026-02`);
-        await capture(page, twin, path, viewport.width, "selected");
-        const input = page.locator('input[name="season"]');
-        await expect(input).toHaveCount(1, { timeout: 1000 });
-        await expect(page.getByLabel(/period|season/i).and(input)).toBeVisible();
-        await expect(input).toHaveValue("2026-02");
-        await tabTo(page, input);
-        for (const value of ["2026", "2026-04", "2026-Q2", "all"]) {
-          if (!(await input.evaluate((node) => node === node.ownerDocument.activeElement))) {
-            await tabTo(page, input);
-          }
-          await page.keyboard.press("ControlOrMeta+A");
-          await page.keyboard.insertText(value);
-          await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
-          const applied = new URL(page.url());
-          expect(applied.pathname).toBe(path);
-          expect(applied.searchParams.get("season") ?? "all").toBe(value);
-          expect([...applied.searchParams.keys()].every((key) => key === "season")).toBe(true);
-          await expect(input).toHaveValue(value);
-          expect(requests.at(-1)?.method).toBe("GET");
-          expect(requests.at(-1)?.status).toBe(200);
+for (const path of periodPaths) {
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`Kit ${path} ${viewport.width}: native keyboard apply, UTC shortcuts and route-local reset`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const requests = await fixture(page);
+      await page.goto(`${periodOrigin}${path}?season=2026-02`);
+      await capture(page, path, viewport.width, "selected");
+      const input = page.locator('input[name="season"]');
+      await expect(input).toHaveCount(1, { timeout: 1000 });
+      await expect(page.getByLabel(/period|season/i).and(input)).toBeVisible();
+      await expect(input).toHaveValue("2026-02");
+      await tabTo(page, input);
+      for (const value of ["2026", "2026-04", "2026-Q2", "all"]) {
+        if (!(await input.evaluate((node) => node === node.ownerDocument.activeElement))) {
+          await tabTo(page, input);
         }
-        for (const [label, value] of [
-          ["This month", "2026-04"],
-          ["This quarter", "2026-Q2"],
-        ]) {
-          const anchor = page.getByRole("link", { name: label, exact: true });
-          await expect(anchor).toHaveAttribute("href", `${path}?season=${value}`);
-          await Promise.all([page.waitForNavigation(), anchor.press("Enter")]);
-          expect(new URL(page.url()).pathname).toBe(path);
-          await expect(input).toHaveValue(value!);
-        }
-        const all = page.getByRole("link", { name: "All available data", exact: true });
-        await expect(all).toHaveAttribute("href", path);
-        await Promise.all([page.waitForNavigation(), all.press("Enter")]);
-        expect(page.url()).toBe(`${periodOrigin}${path}`);
-        await expect(input).toHaveValue("all");
-        await capture(page, twin, path, viewport.width, "reset");
-        const width = await page.locator("html").evaluate((node) => node.scrollWidth);
-        expect(width).toBeLessThanOrEqual(viewport.width);
-        const form = input.locator("xpath=ancestor::form");
-        const controls = form.locator("input,button,select,a");
-        for (const control of await controls.all()) {
-          if (!(await control.isVisible())) continue;
-          const box = await control.boundingBox();
-          expect(box).not.toBeNull();
-          expect(box!.x).toBeGreaterThanOrEqual(0);
-          expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
-        }
-        await tabTo(page, input);
         await page.keyboard.press("ControlOrMeta+A");
-        await page.keyboard.insertText("not-a-season");
-        const [refusal] = await Promise.all([
-          page.waitForNavigation(),
-          page.keyboard.press("Enter"),
-        ]);
-        expect(refusal?.status()).toBe(400);
-        expect(requests.at(-1)).toEqual({
-          method: "GET",
-          path: `${path}?season=not-a-season`,
-          status: 400,
-        });
-        await capture(page, twin, path, viewport.width, "submitted-error");
+        await page.keyboard.insertText(value);
+        await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+        const applied = new URL(page.url());
+        expect(applied.pathname).toBe(path);
+        expect(applied.searchParams.get("season") ?? "all").toBe(value);
+        expect([...applied.searchParams.keys()].every((key) => key === "season")).toBe(true);
+        await expect(input).toHaveValue(value);
+        expect(requests.at(-1)?.method).toBe("GET");
+        expect(requests.at(-1)?.status).toBe(200);
+      }
+      for (const [label, value] of [
+        ["This month", "2026-04"],
+        ["This quarter", "2026-Q2"],
+      ]) {
+        const anchor = page.getByRole("link", { name: label, exact: true });
+        await expect(anchor).toHaveAttribute("href", `${path}?season=${value}`);
+        await Promise.all([page.waitForNavigation(), anchor.press("Enter")]);
+        expect(new URL(page.url()).pathname).toBe(path);
+        await expect(input).toHaveValue(value!);
+      }
+      const all = page.getByRole("link", { name: "All available data", exact: true });
+      await expect(all).toHaveAttribute("href", path);
+      await Promise.all([page.waitForNavigation(), all.press("Enter")]);
+      expect(page.url()).toBe(`${periodOrigin}${path}`);
+      await expect(input).toHaveValue("all");
+      await capture(page, path, viewport.width, "reset");
+      const width = await page.locator("html").evaluate((node) => node.scrollWidth);
+      expect(width).toBeLessThanOrEqual(viewport.width);
+      const form = input.locator("xpath=ancestor::form");
+      const controls = form.locator("input,button,select,a");
+      for (const control of await controls.all()) {
+        if (!(await control.isVisible())) continue;
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+      }
+      await tabTo(page, input);
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.insertText("not-a-season");
+      const [refusal] = await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+      expect(refusal?.status()).toBe(400);
+      expect(requests.at(-1)).toEqual({
+        method: "GET",
+        path: `${path}?season=not-a-season`,
+        status: 400,
       });
+      await capture(page, path, viewport.width, "submitted-error");
+    });
 
-      test(`${twin} ${path} ${viewport.width}: invalid bookmark remains a refusal, not all data`, async ({
-        page,
-      }) => {
-        await page.setViewportSize(viewport);
-        const requests = await fixture(page, twin);
-        const reset = await page.goto(`${periodOrigin}${path}`);
-        expect(reset?.status()).toBe(200);
-        await capture(page, twin, path, viewport.width, "bare-all");
-        const response = await page.goto(`${periodOrigin}${path}?season=not-a-season`);
-        expect(response?.status()).toBe(400);
-        expect(requests).toEqual([
-          { method: "GET", path, status: 200 },
-          { method: "GET", path: `${path}?season=not-a-season`, status: 400 },
-        ]);
-        await expect(page.locator('input[name="season"][value="all"]')).toHaveCount(0);
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        await capture(page, twin, path, viewport.width, "error");
-      });
-    }
+    test(`Kit ${path} ${viewport.width}: invalid bookmark remains a refusal, not all data`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const requests = await fixture(page);
+      const reset = await page.goto(`${periodOrigin}${path}`);
+      expect(reset?.status()).toBe(200);
+      await capture(page, path, viewport.width, "bare-all");
+      const response = await page.goto(`${periodOrigin}${path}?season=not-a-season`);
+      expect(response?.status()).toBe(400);
+      expect(requests).toEqual([
+        { method: "GET", path, status: 200 },
+        { method: "GET", path: `${path}?season=not-a-season`, status: 400 },
+      ]);
+      await expect(page.locator('input[name="season"][value="all"]')).toHaveCount(0);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await capture(page, path, viewport.width, "error");
+    });
   }
 }
 
@@ -194,7 +187,7 @@ function hotzoneNavigation(page: Page) {
 }
 
 test("Kit Hotzones navigation identifies only the exact current page", async ({ page }) => {
-  await fixture(page, "Kit");
+  await fixture(page);
   for (const [index, path] of periodPaths.entries()) {
     for (const { query, value } of committedPeriods) {
       await test.step(path + query, async () => {
@@ -272,7 +265,7 @@ for (const viewport of [
       page,
     }) => {
       await page.setViewportSize(viewport);
-      await fixture(page, "Kit", populated);
+      await fixture(page, populated);
       for (const path of periodPaths) {
         await test.step(path, async () => {
           const query = "?season=2026-02";
@@ -289,8 +282,18 @@ for (const viewport of [
           const input = picker.getByLabel("Period", { exact: true });
           const formControls = [input, picker.getByRole("button", { name: "Apply" })];
           const grids = page.locator("[data-hotzone-scroll]");
-          const fixtureCell = grids.first().locator("tbody tr").nth(1).locator("td").nth(9);
-          await expect(fixtureCell).toHaveText(populated ? "12" : "0");
+          const showsJoins = path === "/hotzones" || path === "/hotzones/joins";
+          const showsVoice = path === "/hotzones" || path === "/hotzones/voice";
+          const gridCount = Number(showsJoins) + Number(showsVoice && populated);
+          await expect(grids).toHaveCount(gridCount);
+          if (showsVoice && !populated)
+            await expect(page.getByText(/Not enough data yet/)).toBeVisible();
+          if (path === "/hotzones/games" || path === "/hotzones")
+            await expect(page.getByText(/We do not record which hours people play/)).toBeVisible();
+          for (const grid of await grids.all()) {
+            const fixtureCell = grid.locator("tbody tr").nth(1).locator("td").nth(9);
+            await expect(fixtureCell).toHaveText(populated ? "12" : "0");
+          }
           for (const target of [
             ...formControls,
             ...(await picker.getByRole("link").all()),
@@ -319,7 +322,7 @@ for (const viewport of [
               expect(textContrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
             }
           }
-          if (viewport.width === 390) {
+          if (viewport.width === 390 && gridCount > 0) {
             await page.keyboard.press("ArrowRight");
             await expect
               .poll(() => grids.last().evaluate((node) => node.scrollLeft))
@@ -337,7 +340,7 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    await fixture(page, "Kit");
+    await fixture(page);
     const query = "?season=2026-02";
     await page.goto(`${periodOrigin}/hotzones${query}`);
     const navigation = hotzoneNavigation(page);
@@ -372,7 +375,7 @@ test("Kit Hotzones keeps its current link and keyboard outline visible in forced
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ forcedColors: "active" });
-  await fixture(page, "Kit");
+  await fixture(page);
   await page.goto(`${periodOrigin}/hotzones/joins`);
   const nav = hotzoneNavigation(page);
   const current = nav.getByRole("link", { name: "joins", exact: true });

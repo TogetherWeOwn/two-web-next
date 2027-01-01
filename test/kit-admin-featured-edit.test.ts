@@ -9,7 +9,6 @@ import { CHECKED_AT, savedFeatured } from "./helpers/featured-saved-content-case
 import { renderSavedKit } from "./helpers/featured-saved-content-render";
 import { withoutSvelteMarkers } from "./helpers/html-text";
 import { type FeaturedFormPage, renderSitePage, type SitePage } from "../src/site-page";
-import { renderHonoSitePage } from "../src/site-page-hono";
 
 const source = await renderSavedKit(savedFeatured());
 const load = readFileSync(
@@ -49,7 +48,7 @@ describe("Kit featured-edit page contract", () => {
     }
   });
 
-  it("keeps the Hono edit controls, hints, actions and delete affordance the E2E suite drives", () => {
+  it("keeps the edit controls, hints, actions and delete affordance the E2E suite drives", () => {
     expect(source).toContain('data-testid="save-featured"');
     expect(source).toContain('data-testid="delete-featured"');
     expect(source).toContain('href="/admin/featured"');
@@ -112,7 +111,7 @@ describe("Kit featured-edit page contract", () => {
     expect(load).toContain("private, no-store");
   });
 
-  it("maps a missing database and a missing row to the Hono 503/404 outcomes", () => {
+  it("maps a missing database and a missing row to the 503/404 outcomes", () => {
     expect(load).toContain("503");
     expect(load).toContain("404");
     expect(load).toContain("Featured content not found");
@@ -125,7 +124,7 @@ describe("Kit featured-edit page contract", () => {
 });
 
 describe("Kit featured-edit route ownership", () => {
-  it("registers a GET entry with the Hono edit reads", async () => {
+  it("registers a GET entry for featured edit reads", async () => {
     const { ROUTE_MANIFEST } = await import("../src/route-ownership");
     const entry = ROUTE_MANIFEST.find(
       (r) => r.method === "GET" && r.path === "/admin/featured/:id",
@@ -185,7 +184,7 @@ describe("resolveKitFeaturedEdit", () => {
     },
   );
 
-  it("answers unavailable with no database, like the Hono dbOr503 503", async () => {
+  it("answers unavailable with no database", async () => {
     const get = vi.fn(async () => baseRow);
     await expect(resolveKitFeaturedEdit("7", { db: null, get })).resolves.toEqual({
       kind: "unavailable",
@@ -216,7 +215,7 @@ describe("resolveKitFeaturedEdit", () => {
     ).rejects.toBe(boom);
   });
 
-  it("returns the Hono edit view: values, shared status and ISO datetimes", async () => {
+  it("returns the edit view: values, shared status and ISO datetimes", async () => {
     const outcome = await resolveKitFeaturedEdit("7", {
       db: {} as never,
       get: async () => baseRow,
@@ -404,15 +403,5 @@ describe("refused featured form", () => {
     const html = await render(page({ values: { title: ["x"], position: 3 } }));
     expect(control(html, "title")).toContain('value=""');
     expect(control(html, "position")).toContain('value="0"');
-  });
-});
-
-describe("refused featured form on the local Hono Worker", () => {
-  it("renders the refused featured form for a new and a saved slot", async () => {
-    const fresh = await renderHonoSitePage(page({ errors }));
-    expect(fresh).toContain("New featured slot");
-    expect(fresh).toContain('data-testid="form-errors"');
-    const stale = await renderHonoSitePage(page({ row: savedFeatured(), saveRefused: "stale" }));
-    expect(stale).toContain('data-testid="stale-save"');
   });
 });

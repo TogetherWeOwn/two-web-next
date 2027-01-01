@@ -12,6 +12,7 @@ import { groupTeaserEvents } from "../../../src/events/teaser-groups";
 import { featuredImageSrc } from "../../../src/featured-image";
 import type { HomeNotice } from "../../../src/home-copy";
 import {
+  OWN_RSVP_COPY,
   SPOTS_LEFT_TESTID,
   cardTimeLabel,
   goingCountText,
@@ -70,7 +71,6 @@ const nextOwnEvent = $derived(
         .sort((a, b) => a.event.startsAt.getTime() - b.event.startsAt.getTime())[0]
     : undefined,
 );
-const rsvpLabel = { going: "Going", waitlisted: "Waitlisted" };
 function eventHref(event: HomeUpcomingRow) {
   if (event.source === "canonical") return `/e/${encodeURIComponent(event.eventKey)}`;
   return session?.member ? inviteUrl : "/join";
@@ -106,14 +106,14 @@ const nextVoiceEvent = $derived.by(() => {
 {/snippet}
 
 {#snippet rsvpTag(status: "going" | "waitlisted")}
-  <span class="home-tag" data-status={status}>{rsvpLabel[status]}</span>
+  <span class="ember-tag" data-status={status}>{OWN_RSVP_COPY[status]}</span>
 {/snippet}
 
 {#snippet schedulePanel()}
   <aside class="ember-home-panel" aria-labelledby="home-panel-heading">
     <div class="panel-top">
       <h2 id="home-panel-heading">{heroRsvp ? "Your RSVP" : "On the schedule"}</h2>
-      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="home-tag">Next up</span>{/if}
+      {#if heroRsvp}{@render rsvpTag(heroRsvp.status)}{:else if heroEvent}<span class="ember-tag">Next up</span>{/if}
     </div>
     {#if heroEvent}
       <p><strong>{heroEvent.title}</strong></p>
@@ -138,7 +138,7 @@ const nextVoiceEvent = $derived.by(() => {
     </p>
   {:else if noticeText}
     <p class="notice" role="status" data-testid="notice">{noticeText}</p>
-    {#if notice === "signin_failed" || notice === "signin_denied" || notice === "signin_unavailable"}
+    {#if notice === "signin_failed" || notice === "signin_denied" || notice === "signin_unavailable" || notice === "signout_incomplete"}
       <p>
         <a href="/auth/discord" data-testid="notice-retry">Try signing in again</a>
       </p>
@@ -146,7 +146,8 @@ const nextVoiceEvent = $derived.by(() => {
   {/if}
   <section class="hero kit-home" aria-labelledby="home-heading" data-live="home-hero">
     <div>
-      <p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>
+      <!-- A member's live headline brings its own pill. -->
+      {#if homeVoice?.audience !== "member"}<p class="strap">A close-knit gaming clan / mostly evenings / 18+</p>{/if}
       {#if homeVoice}
         <LiveSentence view={homeVoice} nextEvent={nextVoiceEvent} headingId="home-heading" showActions={false} />
       {:else}
@@ -181,7 +182,7 @@ const nextVoiceEvent = $derived.by(() => {
           <strong>{countsSnapshot.memberCount}</strong> members{#if countsSnapshot.onlineCount != null}
             {" · "}<strong>{countsSnapshot.onlineCount}</strong> online{/if}
           {#if countsSnapshot.stale}
-            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{countsSnapshot.observedAt.replace("T", " ").replace("Z", " UTC")}</time>
+            {" · Last seen "}<time datetime={countsSnapshot.observedAt}>{cardTimeLabel(new Date(countsSnapshot.observedAt), "UTC")} UTC</time>
           {/if}
         </p>
       {/if}
@@ -361,7 +362,7 @@ const nextVoiceEvent = $derived.by(() => {
         {/if}
       </div>
     {/if}
-    {#if !session}
+    {#if !session && (eventsUnavailable || upcomingEvents.length > 0)}
       <p>
         <a href="/join" data-testid="home-events-join">
           Join the Discord <span aria-hidden="true">→</span>

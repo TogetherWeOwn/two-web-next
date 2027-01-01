@@ -247,9 +247,8 @@ describe("retention ledger doc rows", () => {
       "1,000",
       "100 batches per table per pass",
       "recordSearch",
-      "bin/import/content-funnel.mjs",
       "topZeroResultSearches",
-      "src/admin/routes.tsx",
+      "web/src/routes/admin/+page.server.ts",
       "src/db/read-classification.ts",
     ]) {
       expect(doc, `ledger must pin event-search claim: ${claim}`).toContain(claim);
@@ -288,7 +287,6 @@ describe("retention ledger doc rows", () => {
       "Anonymous usage fields",
       ...fields.map((field) => `\`${field}\``),
       "no user ID, session, Discord ID, IP, or username",
-      "Hono (`src/hotzones/routes.tsx`, `src/leaderboards/routes.tsx`)",
       "Kit (`src/kit-hotzones.ts`, `web/src/hooks.server.ts`)",
       "best-effort `recordBoardView`",
       "anonymous describes the record, not necessarily the visitor",
@@ -319,11 +317,6 @@ describe("retention ledger doc rows", () => {
 
   it("pins the board-view writer and scheduled prune paths without duplicating prune proofs", () => {
     for (const [path, call] of [
-      ["src/hotzones/routes.tsx", "await recordBoardView("],
-      [
-        "src/leaderboards/routes.tsx",
-        'await recordBoardView(db, entry, undefined, c.get("requestId")).catch(() => {});',
-      ],
       [
         "src/kit-hotzones.ts",
         "await (args.recordBoardViewFn ?? recordBoardView)(db, opts, undefined, args.requestId)",
@@ -334,7 +327,6 @@ describe("retention ledger doc rows", () => {
       ],
       ["src/hotzones/board-log.ts", "await tx.insert(boardViewLogs).values({"],
       ["src/hotzones/board-log.ts", "if (!queued || status !== 200) return;"],
-      ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
       ["src/jobs/worker.ts", "jobUniqueLocks: dispatchPruneStores.jobUniqueLocks"],
       [
         "src/jobs/worker.ts",
@@ -481,7 +473,7 @@ describe("retention ledger doc rows", () => {
       "`web_oauth_journeys`",
       "10-minute TTL",
       "OAUTH_JOURNEY_TTL_SECONDS = 600",
-      "issue()` sets `expires_at = now() + 600 seconds`",
+      "issue()` sets `expires_at = statement_timestamp() + 600 seconds`",
       "10 minutes is an age cutoff, not a deletion timer",
       "Cleanup is lazy and path-dependent",
       "expired rows can linger on a quiet site",
@@ -495,7 +487,7 @@ describe("retention ledger doc rows", () => {
       "inline before `issue()`",
       "OAUTH_JOURNEY_SWEEP_BATCH_SIZE = 1000",
       "for update skip locked",
-      "expires_at <= now()",
+      "expires_at <= statement_timestamp()",
       "across repeated starts",
       "src/oauth-journeys.ts",
       "drizzle/1022_web-sessions-oauth-journeys.sql",
@@ -510,10 +502,10 @@ describe("retention ledger doc rows", () => {
     expect(journeys).toContain("OAUTH_JOURNEY_TTL_SECONDS = 600");
     expect(journeys).toContain("OAUTH_JOURNEY_SWEEP_BATCH_SIZE = 1000");
     expect(normalizeSqlWindow(journeys)).toContain(
-      "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
+      "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= statement_timestamp() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
     );
     expect(normalizeSqlWindow(journeys)).toContain(
-      "insert into web_oauth_journeys (state_hash, flow, expires_at) values (${stateHash}, ${flow}, now() + ${OAUTH_JOURNEY_TTL_SECONDS} * interval '1 second')",
+      "insert into web_oauth_journeys (state_hash, flow, expires_at) values (${stateHash}, ${flow}, statement_timestamp() + ${OAUTH_JOURNEY_TTL_SECONDS} * interval '1 second')",
     );
     expect(read("drizzle/1022_web-sessions-oauth-journeys.sql")).toContain(
       'CREATE TABLE IF NOT EXISTS "web_oauth_journeys"',
@@ -598,7 +590,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
       "src/agent-events/shield.ts",
       "src/agent-events/rate-limit.ts",
       "src/agent-events/audit.ts",
-      "bin/import/audit.mjs",
       "../drizzle/0001_agent-events.sql",
       "../drizzle/1008_agent-event-idempotency-prune-idx.sql",
       "../drizzle/1019_shared-agent-events.sql",
@@ -627,7 +618,6 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(line("| `agent_event_grants`")).toMatch(
       /only a grant with no remaining audits could cascade/i,
     );
-    expect(line("| `agent_event_grants`")).toContain("bin/import/audit.mjs");
     expect(line("| `agent_event_hits`")).toMatch(/an age cutoff, not a deletion timer/i);
     expect(line("| `agent_event_hits`")).toMatch(
       /linger on a quiet or contended ingress until a later successful cleanup/i,
@@ -636,9 +626,7 @@ describe("retention ledger agent-event rows (L8a)", () => {
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/cutoff-exact rows survive/i);
     expect(line("| `agent_event_idempotency_keys`")).toMatch(/never deleted by the request path/i);
     expect(line("| `agent_event_audits`")).toMatch(/runtime writer/i);
-    expect(line("| `agent_event_audits`")).toContain("bin/import/audit.mjs");
     expect(line("| `agent_event_audits`")).not.toMatch(/sole writer/i);
-    expect(line("| `agent_event_idempotency_keys`")).toContain("bin/import/audit.mjs");
   });
 
   it("negative control: an invented row fails the pin", () => {
@@ -745,7 +733,7 @@ describe("retention ledger agent-event rows (L8a)", () => {
     const cleanup = read("src/agent-events/prune-hits.ts");
     const windows = deleteWindows(cleanup, "agent_event_hits").map(normalizeSqlWindow);
     expect(windows).toEqual([
-      "delete from agent_event_hits where id in ( select id from agent_event_hits where at < now() - interval '5 minutes' order by at, id limit ${PRUNE_BATCH_SIZE} )",
+      "delete from agent_event_hits where id in ( select id from agent_event_hits where at < statement_timestamp() - interval '5 minutes' order by at, id limit ${PRUNE_BATCH_SIZE} )",
     ]);
     for (const banned of ["for update", "for no key update", "for share", "for key share"]) {
       expect(
@@ -789,10 +777,16 @@ describe("retention ledger agent-event rows (L8a)", () => {
     ).toEqual([]);
     for (const path of ["src/agent-events/shield.ts", "src/agent-events/rate-limit.ts"]) {
       const body = read(path);
-      expect(body, `${path} budget`).toContain("at > now() - interval '60 seconds'");
-      expect(body, `${path} no inline hit age`).not.toContain("at < now() - interval '5 minutes'");
+      expect(body, `${path} budget`).toContain(
+        "at > statement_timestamp() - interval '60 seconds'",
+      );
+      expect(body, `${path} no inline hit age`).not.toContain(
+        "at < statement_timestamp() - interval '5 minutes'",
+      );
     }
-    expect(cleanup, "shared cleanup prune age").toContain("at < now() - interval '5 minutes'");
+    expect(cleanup, "shared cleanup prune age").toContain(
+      "at < statement_timestamp() - interval '5 minutes'",
+    );
     expect(cleanup, "shared cleanup bound").toContain("order by at, id limit ${PRUNE_BATCH_SIZE}");
     const limiterProof = read("test/agent-events-inner-limiter-prune.test.ts");
     for (const name of [
@@ -879,7 +873,7 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
     const throttle = read("src/http/throttle.ts");
     expect(throttle).toContain("THROTTLE_COUNTER_RETENTION_MINUTES = 5");
     expect(throttle).toContain(
-      "WHERE at < now() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES})",
+      "WHERE at < statement_timestamp() - make_interval(mins => ${THROTTLE_COUNTER_RETENTION_MINUTES})",
     );
     expect(throttle).toContain("ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED");
     expect(throttle).toContain(
@@ -1402,6 +1396,7 @@ describe("retention ledger L8b core member tables", () => {
       "web_session_grace",
       "join_attempts",
       "event_echo_members",
+      "account_retention",
     ]);
     const erasure = read("src/member-erasure.ts");
     expect(erasure).toContain("delete from users where id = ${discordId} returning 1");
@@ -1423,7 +1418,12 @@ describe("retention ledger L8b core member tables", () => {
   });
 
   it("pins the rsvp member-action paths and the never-firing parent cascade", () => {
-    expect(read("src/events/routes-rsvp.tsx")).toContain('app.delete("/events/:key/rsvp"');
+    expect(read("web/src/routes/events/[key]/rsvp/+server.ts")).toContain(
+      "export const fallback = serveEventWrite",
+    );
+    expect(read("src/events/routes-rsvp.tsx")).toMatch(
+      /if \(c\.req\.method === "DELETE"\) \{\s*return deleteRsvp\(/,
+    );
     const store = read("src/events/rsvp.ts");
     expect(store).toContain(".delete(rsvps)");
     expect(read("drizzle/1002_rsvps.sql")).toContain("ON DELETE cascade");
@@ -1508,9 +1508,11 @@ describe("retention ledger L8b core member tables", () => {
     expect(fields).toEqual(["state_hash", "flow", "expires_at", "consumed_at"]);
     const store = read("src/oauth-journeys.ts");
     expect(store).toContain("update web_oauth_journeys j set consumed_at = clock_timestamp()");
-    expect(store).toContain("values (${stateHash}, ${flow}, now() + ${OAUTH_JOURNEY_TTL_SECONDS}");
+    expect(store).toContain(
+      "values (${stateHash}, ${flow}, statement_timestamp() + ${OAUTH_JOURNEY_TTL_SECONDS}",
+    );
     expect(normalizeSqlWindow(store)).toContain(
-      "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
+      "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= statement_timestamp() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
     );
     expect(read("src/auth/discord-login.ts")).toContain("await store.journeys.sweepExpired();");
     expect(read("src/join/route-start.ts")).toContain("await store.journeys.sweepExpired();");

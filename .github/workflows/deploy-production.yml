@@ -1,18 +1,22 @@
 name: Deploy production
 
 on:
-  push:
-    branches:
-      - main
-  # Redeploys main, for example after a Cloudflare secret or variable change, or
-  # to put a fixed commit live after a failed run.
+  # A maintainer starts every deploy. A merge changes nothing in production.
   workflow_dispatch:
     inputs:
       operation:
-        description: Deploy main or manage only the anonymous privacy document route
+        description: Deploy the head of main, deploy it with new web Worker secrets, or manage only the anonymous privacy document route
         type: choice
         default: deploy
-        options: [deploy, privacy-edge-attach, privacy-edge-detach]
+        options: [deploy, rotate-web-secrets, privacy-edge-attach, privacy-edge-detach]
+      secret_names:
+        description: "rotate-web-secrets only: the names in PRODUCTION_WORKER_SECRET_UPDATES, separated by commas. Never a value"
+        type: string
+        default: ""
+      update_id:
+        description: "rotate-web-secrets only: the UPDATE_ID in PRODUCTION_WORKER_SECRET_UPDATES"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -26,14 +30,15 @@ concurrency:
 jobs:
   deploy_production:
     name: Deploy production
-    # A manual run from another branch would deploy that branch to production.
-    if: github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || inputs.operation == 'deploy' ||
-       (github.event_name == 'workflow_dispatch' && github.ref_protected &&
+    # The production environment admits only production- tags, so no run of a branch can get in.
+    if: github.repository == 'TogetherWeOwn/two-web-next' && startsWith(github.ref, 'refs/tags/production-') &&
+      (inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets' ||
+       (github.event_name == 'workflow_dispatch' &&
         (inputs.operation == 'privacy-edge-attach' || inputs.operation == 'privacy-edge-detach')))
     runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
+      checks: read
       contents: read
       statuses: write
       actions: read
@@ -42,6 +47,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the release commit
+        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-gate.sh
+
+      # The privacy operations deploy no commit. A detach must work while main is red or has moved on.
+      - name: Check that the tagged commit is on main
+        if: inputs.operation != 'deploy' && inputs.operation != 'rotate-web-secrets'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/on-main.sh
 
       # No dependency cache here: this job holds production credentials, and a cache
       # written by any branch must never feed it (cache poisoning).
@@ -54,21 +72,55 @@ jobs:
       - name: Install dependencies
         run: make deps
 
+      # A rollback stops the releases that were requested before it. This run may have waited
+      # since, and a re-run starts even later, but created_at stays the time of the request.
+      - name: Read when this release was requested
+        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          retries: 3
+          script: |
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              ...context.repo,
+              run_id: context.runId,
+            });
+            core.exportVariable("RELEASE_REQUESTED_AT", run.created_at);
+
       - name: Deploy production
-        if: github.event_name == 'push' || inputs.operation == 'deploy'
-        run: ./scripts/deploy.sh "$GITHUB_SHA"
+        id: deploy
+        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
+        # exec: a canceled job signals the script itself, and kills it before the next step.
+        run: exec ./scripts/deploy.sh "$GITHUB_SHA"
         env:
+          WRANGLER_SEND_METRICS: "false"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+          ROTATE_WEB_SECRETS: ${{ inputs.operation == 'rotate-web-secrets' }}
+          WEB_SECRET_NAMES: ${{ inputs.secret_names }}
+          WEB_SECRET_UPDATE_ID: ${{ inputs.update_id }}
+          WEB_SECRET_UPDATES: ${{ inputs.operation == 'rotate-web-secrets' && secrets.PRODUCTION_WORKER_SECRET_UPDATES || '' }}
+
+      # The script goes back by itself when it fails. A canceled job, or one that runs
+      # out of time, kills it first. Only here is it still known what it had sent.
+      - name: Take a killed release back
+        if: (failure() || cancelled()) && (inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets') && steps.deploy.outcome != '' && steps.deploy.outcome != 'skipped'
+        run: node ci/web-release.mjs back production "$RUNNER_TEMP/web-release.json"
+        env:
+          WRANGLER_SEND_METRICS: "false"
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
 
       - name: Smoke test production
-        if: github.event_name == 'push' || inputs.operation == 'deploy'
+        if: inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets'
         run: curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://togetherweown.com/up"
 
       - name: Publish production deploy commit status
-        if: ${{ always() && !cancelled() && (github.event_name == 'push' || inputs.operation == 'deploy') }}
+        # A run that stopped before the deploy changed nothing: the status of a live commit stays.
+        if: always() && steps.deploy.outcome != '' && steps.deploy.outcome != 'skipped' && !cancelled()
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
@@ -123,3 +175,47 @@ jobs:
           node ci/privacy-edge-detach.mjs
           node ci/privacy-edge-smoke.mjs detached
         env: *privacy_credentials
+
+  # The deploy job takes a failed release back itself, also without the database.
+  # This job does it if the machine died, or if Cloudflare did not answer and a new
+  # try needs the database. It waits for that as long as a job may run.
+  recover_production:
+    name: Recover production
+    needs: deploy_production
+    if: github.repository == 'TogetherWeOwn/two-web-next' && startsWith(github.ref, 'refs/tags/production-') &&
+      always() && (needs.deploy_production.result == 'failure' || needs.deploy_production.result == 'cancelled') &&
+      (inputs.operation == 'deploy' || inputs.operation == 'rotate-web-secrets')
+    runs-on: ${{ vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    permissions:
+      checks: read
+      contents: read
+    environment:
+      name: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check the recovery commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-gate.sh --recovery
+
+      # No dependency cache, for the reason given in the deploy job.
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: make deps
+
+      - name: Take web back if the release did not finish
+        run: node ci/web-release.mjs recover production "$GITHUB_SHA" --wait
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+          PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}

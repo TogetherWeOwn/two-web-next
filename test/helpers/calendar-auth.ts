@@ -3,14 +3,13 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import type { Db } from "../../src/db/index";
 import { events } from "../../src/db/admin-schema";
 import type { Env } from "../../src/env";
-import app from "../app";
 import { renderKitEvents } from "./calendar-game-recovery";
 import { loadEventsPage } from "../../src/kit-events";
 
 export const CALENDAR_AUTH_ORIGIN = "https://calendar.example.test";
 export const CALENDAR_AUTH_QUERY = 'Raid & friends 雪 🦊 /?#=+% "night"';
 
-export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
+export function calendarAuthFixture() {
   const rows = Array.from({ length: 26 }, (_, i): typeof events.$inferSelect => ({
     id: i + 1,
     icsSequence: 1n,
@@ -93,7 +92,7 @@ export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
     request: async (path: string, fragment = false) => {
       const url = new URL(path, CALENDAR_AUTH_ORIGIN);
       const headers: Record<string, string> = fragment ? { "x-two-island": "events-calendar" } : {};
-      if (renderer === "hono") return app.request(url.href, { headers }, env);
+
       const collected: Record<string, string> = {};
       const data = await loadEventsPage({
         env,
@@ -108,7 +107,7 @@ export function calendarAuthFixture(renderer: "hono" | "kit" = "hono") {
         journeyForFn: async () => null,
         discordForFn: () => discord,
       });
-      const rendered = await renderKitEvents(data as never, collected);
+      const rendered = await renderKitEvents(data, collected, false, fragment);
       return new Response(rendered.body, { status: rendered.status, headers: rendered.headers });
     },
   };

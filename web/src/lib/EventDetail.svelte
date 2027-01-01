@@ -34,6 +34,7 @@ let {
   lifeline,
   nowLine,
   voice,
+  liveGuestCount,
 }: {
   model: KitEventDetailModel;
   restoredWrite?: boolean;
@@ -41,6 +42,7 @@ let {
   /** Optional presentation supplied by the offline Event Detail fixture. */
   nowLine?: Snippet;
   voice?: VoiceView;
+  liveGuestCount?: boolean;
 } = $props();
 const facts = $derived(kitEventFacts(model));
 const lifecycle = $derived(model.lifecycle);
@@ -86,7 +88,7 @@ const detailIslands = $derived([
 </svelte:head>
 
 {#snippet destinationPreview(event: NonNullable<KitEventDetailModel["neighbors"]["previous"]>)}
-  <time datetime={event.datetime}>{event.whenText}</time>
+  {#if event.datetime}<time datetime={event.datetime}>{event.whenText}</time>{/if}
   {#if event.location}
     {" "}<span class="event-related-location">{event.location}</span>
   {/if}
@@ -239,7 +241,7 @@ const detailIslands = $derived([
         </dl>
       </section>
     {/if}
-    <EventMetadata {model} />
+    <EventMetadata {model} {liveGuestCount} />
     {#if voice}<EventVoicePlacement eventKey={model.eventKey} view={voice} />{/if}
     <EventShare {model} />
   </div>

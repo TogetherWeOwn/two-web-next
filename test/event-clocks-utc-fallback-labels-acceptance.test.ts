@@ -1,8 +1,9 @@
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderCalCard } from "./helpers/event-pages";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mdEvent, mdEvents, type MdEvent } from "../src/ai-friendly/md";
 import { calendarZone } from "../src/events/date-format";
-import { CalCard } from "../src/events/pages-calendar-card";
+
 import type { PublicEvent } from "../src/events/reads";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
@@ -10,12 +11,8 @@ import {
   ARCHIVE_ORIGIN,
   archiveReadFixture,
   archiveRow,
-  archiveTwins,
-  compileArchiveKit,
-  requestArchive,
-  type ArchiveTwin,
 } from "./helpers/past-archive-search-acceptance";
-import app from "./app";
+import app from "./helpers/site-app";
 
 const APP_URL = "https://clocks.example.test";
 const BOGUS = "Bogus/Zone";
@@ -63,7 +60,7 @@ function cardRow(over: Partial<PublicEvent> = {}): PublicEvent {
 }
 
 function renderCard(e: PublicEvent, zone = "UTC"): string {
-  return CalCard({
+  return renderCalCard({
     e,
     zone,
     now: new Date("2026-07-01T12:00:00Z"),
@@ -71,7 +68,7 @@ function renderCard(e: PublicEvent, zone = "UTC"): string {
     member: true,
     inviteUrl: "https://discord.gg/example",
     loginReturnTo: null,
-  })!.toString() as string;
+  });
 }
 
 function timeTexts(html: string): string[] {
@@ -128,7 +125,7 @@ describe("calendarZone: invalid zones never win the modal pick", () => {
   });
 });
 
-describe("Hono CalCard (upcoming): the label matches the computed clock", () => {
+describe("CalendarCard (upcoming): the label matches the computed clock", () => {
   it("RED: an invalid stored zone labels UTC beside the UTC wall clock", () => {
     const e = cardRow({ timezone: BOGUS });
     const html = renderCard(e);
@@ -170,12 +167,7 @@ describe("Hono CalCard (upcoming): the label matches the computed clock", () => 
   });
 });
 
-describe("archive twins (Hono page + Kit EventCard): honest UTC labels", () => {
-  let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-  beforeAll(async () => {
-    kit = await compileArchiveKit();
-  }, 60_000);
-  afterAll(() => kit?.dispose());
+describe("Kit archive cards: honest UTC labels", () => {
   beforeEach(() => {
     __resetAnonEventCacheForTests();
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -186,19 +178,16 @@ describe("archive twins (Hono page + Kit EventCard): honest UTC labels", () => {
     vi.restoreAllMocks();
   });
 
-  async function archiveCard(twin: ArchiveTwin, row: PublicEvent): Promise<string> {
+  async function archiveCard(row: PublicEvent): Promise<string> {
     const fx = archiveReadFixture();
     fx.replaceRows([row]);
-    const res =
-      twin === "Hono"
-        ? await app.request(new Request(`${ARCHIVE_ORIGIN}/events/past`), {}, fx.env)
-        : await requestArchive(twin, "/events/past", fx.env, kit);
+    const res = await app.request(new Request(`${ARCHIVE_ORIGIN}/events/past`), {}, fx.env);
     expect(res.status).toBe(200);
     const html = await res.text();
     const card = new RegExp(`<li[^>]*data-event-key="${row.eventKey}"[\\s\\S]*?</li>`).exec(
       html,
     )?.[0];
-    expect(card, `${twin} archive renders the fixture card`).toBeDefined();
+    expect(card, `archive renders the fixture card`).toBeDefined();
     return card!;
   }
 
@@ -210,44 +199,27 @@ describe("archive twins (Hono page + Kit EventCard): honest UTC labels", () => {
       ...over,
     });
 
-  it.each(archiveTwins)(
-    "RED (%s): an invalid stored zone labels UTC, never the bogus name",
-    async (twin) => {
-      const card = await archiveCard(twin, pastRow({ timezone: BOGUS }));
-      expect(card).not.toContain(BOGUS);
-      expect(zoneLabel(card), `passing condition (${twin}): zone span reads UTC`).toBe("UTC");
-      expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
-      expect([SUMMER.toISOString(), "Wednesday, 15 July 2026 at 19:00"]).toContain(
-        timeTexts(card)[0],
-      );
-    },
-  );
+  it("an invalid stored zone labels UTC, never the bogus name", async () => {
+    const card = await archiveCard(pastRow({ timezone: BOGUS }));
+    expect(card).not.toContain(BOGUS);
+    expect(zoneLabel(card), `zone span reads UTC`).toBe("UTC");
+    expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
+    expect([SUMMER.toISOString(), "Wednesday, 15 July 2026 at 19:00"]).toContain(
+      timeTexts(card)[0],
+    );
+  });
 
-  it.each(archiveTwins)("RED (%s): a blank stored zone labels UTC", async (twin) => {
-    const card = await archiveCard(twin, pastRow({ timezone: "" }));
-    expect(zoneLabel(card), `passing condition (${twin}): zone span reads UTC`).toBe("UTC");
+  it("a blank stored zone labels UTC", async () => {
+    const card = await archiveCard(pastRow({ timezone: "" }));
+    expect(zoneLabel(card), `zone span reads UTC`).toBe("UTC");
     expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
   });
 
-  it.each(archiveTwins)(
-    "CONTROL (%s): a valid zone keeps its label and wall clock byte-for-byte",
-    async (twin) => {
-      const card = await archiveCard(twin, pastRow({ timezone: "Europe/London" }));
-      expect(zoneLabel(card)).toBe("Europe/London");
-      expect(timeTexts(card)[0]).toBe("Wednesday, 15 July 2026 at 20:00");
-      expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
-    },
-  );
-
-  it("RED: Hono and Kit archive cards agree on clock and label for an invalid zone", async () => {
-    const row = pastRow({ timezone: BOGUS });
-    const hono = await archiveCard("Hono", row);
-    const kitCard = await archiveCard("Kit", row);
-    expect([timeTexts(kitCard)[0], zoneLabel(kitCard)]).toEqual([
-      timeTexts(hono)[0],
-      zoneLabel(hono),
-    ]);
-    expect(zoneLabel(hono)).toBe("UTC");
+  it("a valid zone keeps its label and wall clock byte-for-byte", async () => {
+    const card = await archiveCard(pastRow({ timezone: "Europe/London" }));
+    expect(zoneLabel(card)).toBe("Europe/London");
+    expect(timeTexts(card)[0]).toBe("Wednesday, 15 July 2026 at 20:00");
+    expect(datetimeAttrs(card)[0]).toBe(SUMMER.toISOString());
   });
 });
 

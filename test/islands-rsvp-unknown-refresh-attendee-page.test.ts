@@ -1,8 +1,9 @@
+import { renderRsvpButton } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RsvpButton } from "../src/events/rsvp-button";
+
 import type { PublicEvent } from "../src/events/reads";
 import { RSVP_COPY, RSVP_UNKNOWN_TESTID, RSVP_REFRESH_TESTID } from "../src/islands/contracts";
 
@@ -166,15 +167,13 @@ type BrowserOptions = {
 function browser(options: BrowserOptions = {}) {
   const pageUrl = options.pageUrl ?? "/e/raid/one?attendees=2";
   const parsed = new NodeURL(pageUrl, ORIGIN);
-  const html = String(
-    RsvpButton({
-      e: event,
-      member: true,
-      answer: null,
-      returnTo: options.returnTo ?? pageUrl,
-      now: new Date("2029-01-01"),
-    }),
-  );
+  const html = renderRsvpButton({
+    e: event,
+    member: true,
+    answer: null,
+    returnTo: options.returnTo ?? pageUrl,
+    now: new Date("2029-01-01"),
+  });
   const page = parse(html);
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   options.tamperMount?.(root);

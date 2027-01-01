@@ -1,15 +1,13 @@
-import { Hono } from "hono";
-import { jsx } from "hono/jsx/jsx-runtime";
-import { BadRequestPage } from "../src/error-pages";
+import { renderSitePage } from "../src/site-page";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import type { Env } from "../src/env";
 import { badRequest, prefersHtmlError, varyAccept } from "../src/errors";
-import { profilesApp } from "../src/profiles/routes";
-import { requestLog } from "../src/request-log";
+import { profilesApp } from "./helpers/profiles-app";
+import { requestContext } from "../src/http/context";
 import { createMemorySessionStore } from "../src/sessions";
 import app from "./app";
-import { fetchApp } from "./helpers/fetch-app";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 vi.mock("postgres", () => ({
@@ -20,9 +18,8 @@ vi.mock("postgres", () => ({
 
 describe("shared malformed-request negotiation", () => {
   it("retains the unsupported-media status in the reused browser shell", async () => {
-    const app = new Hono();
-    app.get("/", (c) => c.html(jsx(BadRequestPage, { code: "415" }).toString(), 415));
-    const response = await app.request("/");
+    const c = requestContext(new Request(env.APP_URL), { env });
+    const response = await c.html(await renderSitePage({ kind: "error", code: 415 }), 415);
     expect(response.status).toBe(415);
     const html = await response.text();
     expect(html).toContain("Check your request");
@@ -38,7 +35,7 @@ describe("shared malformed-request negotiation", () => {
     ["text/html;q=0, application/json", "application/json"],
     ["text/*;q=0.4, application/json;q=0.8", "application/json"],
     ["*/*;q=1, text/html;q=0, application/json;q=0.5", "application/json"],
-    // Goldens for the old selector over Hono's quality-sorted ranges.
+    // Pin the ordering of equally weighted and malformed ranges.
     ["", "text/html"],
     ["application/json;q=0, text/html;q=0", "text/html"],
     ["text/html;q=0, application/json;q=.5, TEXT/HTML;q=.8", "text/html"],
@@ -60,20 +57,15 @@ describe("shared malformed-request negotiation", () => {
     ['text/html;q=.5;note="unterminated, application/json', "text/html"],
     [';note="a,application/json; q=1", text/html;q=.5', "text/html"],
   ])("Accept %s selects %s and preserves existing Vary", async (accept, type) => {
-    const app = new Hono();
-    app.post("/form", (c) => {
-      c.header("Vary", "Origin, Cookie");
-      return badRequest(c);
-    });
-    const response = await fetchApp(
+    const c = requestContext(
       new Request(new URL("/form", env.APP_URL), {
         method: "POST",
         headers: accept === undefined ? {} : { accept },
       }),
-      env,
-      {} as ExecutionContext,
-      app.fetch,
+      { env },
     );
+    c.header("Vary", "Origin, Cookie");
+    const response = await badRequest(c);
     expect(response.status).toBe(400);
     expect(response.headers.get("content-type")).toContain(type);
     expect(response.headers.get("cache-control")).toBe("no-store, private");
@@ -94,15 +86,15 @@ describe("shared malformed-request negotiation", () => {
 
 describe("legacy machine errors require an explicit HTML preference", () => {
   it.each(["PATCH", "patch"])("%s event writes stay machine-only", async (method) => {
-    const app = new Hono();
-    app.all("/events/fixture", (c) => {
-      expect(prefersHtmlError(c)).toBe(false);
-      return badRequest(c);
-    });
-    const response = await app.request("/events/fixture", {
-      method,
-      headers: { accept: "text/html" },
-    });
+    const c = requestContext(
+      new Request(new URL("/events/fixture", env.APP_URL), {
+        method,
+        headers: { accept: "text/html" },
+      }),
+      { env },
+    );
+    expect(prefersHtmlError(c)).toBe(false);
+    const response = await badRequest(c);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: "bad_request",
@@ -131,16 +123,16 @@ describe("legacy machine errors require an explicit HTML preference", () => {
     ["/events.md", "text/html", false],
     ["/llms.txt", "text/html", false],
   ])("%s Accept %s opts into HTML: %s", async (path, accept, html) => {
-    const app = new Hono();
-    app.post("*", (c) => {
-      c.header("Vary", "Cookie, ACCEPT");
-      varyAccept(c);
-      return c.json({ html: prefersHtmlError(c) });
-    });
-    const response = await app.request(path!, {
-      method: "POST",
-      headers: accept ? { accept } : {},
-    });
+    const c = requestContext(
+      new Request(new URL(path!, env.APP_URL), {
+        method: "POST",
+        headers: accept ? { accept } : {},
+      }),
+      { env },
+    );
+    c.header("Vary", "Cookie, ACCEPT");
+    varyAccept(c);
+    const response = c.json({ html: prefersHtmlError(c) });
     expect(await response.json()).toEqual({ html });
     expect(response.headers.get("vary")).toBe("Cookie, ACCEPT");
   });
@@ -186,11 +178,13 @@ describe("supplemental route-level refusal pins", () => {
         if (options.saveThrows) throw new Error(PRIVATE);
       }),
     };
-    const mounted = new Hono<{ Bindings: Env }>();
-    mounted.use("*", requestLog);
-    mounted.route(
-      "/",
-      profilesApp({ sessionStore: sessions, store, throttle: async () => ({ limited: false }) }),
+    const mounted = profilesApp(
+      {
+        sessionStore: sessions,
+        store,
+        throttle: async () => ({ limited: false }),
+      },
+      true,
     );
     const response = await mounted.request(
       `/members/${MEMBER.userId}`,
@@ -227,8 +221,7 @@ describe("supplemental route-level refusal pins", () => {
   async function adminRequest(accept: string) {
     const sessions = createMemorySessionStore();
     const cookie = await cookieFor(sessions, MODERATOR);
-    const mounted = new Hono<{ Bindings: Env }>();
-    mounted.route("/admin", adminApp({ sessionStore: sessions }));
+    const mounted = adminApp({ sessionStore: sessions });
     return mounted.request(
       "/admin/events",
       {

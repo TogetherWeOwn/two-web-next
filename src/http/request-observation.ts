@@ -1,15 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sanitizeExceptionClass } from "../exception-class";
-import { releaseFields, type ReleaseFields, type VersionMetadata } from "../release-tag";
-import { selectRequestId } from "./request-log";
+import { releaseFields, type VersionMetadata } from "../release-tag";
+import { durationSince, type HttpResult, logHttpRequest, selectRequestId } from "./request-log";
 
-export type HttpResult = ReleaseFields & {
-  request_id: string;
-  route: string;
-  status: number;
-  duration_ms: number;
-  error_class: string | null;
-};
+export { durationSince, type HttpResult } from "./request-log";
 
 const GAME_DETAIL_ROUTE = "/games/[slug]";
 const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
@@ -58,7 +52,6 @@ type Observation = {
 export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
 
 const observations = new AsyncLocalStorage<Observation>();
-const responseStatuses = new WeakMap<Response, number>();
 const referenceKey = Symbol.for("two-web-next.request-references");
 type Reference = { id: string; result?: HttpResult };
 const scope = globalThis as typeof globalThis & { [referenceKey]?: WeakMap<Request, Reference> };
@@ -81,11 +74,6 @@ export function requestReference(request: Request): string {
   const id = selectRequestId(request.headers.get("cf-ray"));
   references.set(request, { id });
   return id;
-}
-
-export function withObservedStatus(response: Response, status: number): Response {
-  responseStatuses.set(response, status);
-  return response;
 }
 
 export function setObservedRoute(request: Request, route: string, phases?: object): boolean {
@@ -147,10 +135,6 @@ export function observeHttpError(
     if (onCompletion) active.onCompletion.push((completion) => onCompletion(completion, label));
   } else return false;
   return true;
-}
-
-export function durationSince(started: number): number {
-  return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
 export async function measureGameDetailPhase<T>(
@@ -257,7 +241,7 @@ export async function observeHttpRequest(
     let status = 500;
     try {
       const response = await work();
-      status = responseStatuses.get(response) ?? response.status;
+      status = response.status;
       return response;
     } catch (error) {
       observeHttpError(error, exceptionClass(error));
@@ -272,30 +256,21 @@ export async function observeHttpRequest(
         ...releaseFields(metadata),
       };
       references.set(request, { id, result });
-      const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
-      console.log(
-        JSON.stringify({
-          event: "http.request",
-          ...result,
-          method: request.method,
-          colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
-          ...(active.error ? { stack: active.error.stack } : {}),
-          ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
-          ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
-            ? { game_detail_phase_ms: active.gameDetailPhases }
-            : {}),
-          ...(active.sponsoredDealOutcome
-            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
-            : {}),
-          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
-          ...(active.route === "/deals" && active.dealsRead
-            ? { deals_read: active.dealsRead }
-            : {}),
-          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
-          ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
-          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
-        }),
-      );
+      logHttpRequest(request, result, {
+        ...(active.error ? { stack: active.error.stack } : {}),
+        ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+        ...(active.route === GAME_DETAIL_ROUTE && active.gameDetailPhases
+          ? { game_detail_phase_ms: active.gameDetailPhases }
+          : {}),
+        ...(active.sponsoredDealOutcome
+          ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+          : {}),
+        ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
+        ...(active.route === "/deals" && active.dealsRead ? { deals_read: active.dealsRead } : {}),
+        ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
+        ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
+        ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
+      });
       for (const emit of active.onCompletion.splice(0)) {
         try {
           emit(result);

@@ -1,8 +1,8 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
@@ -130,7 +130,7 @@ describe("Event page spots-left and capacity display (fixture-only)", () => {
     expect(html).toContain("<span data-count>4 of 4 going</span>");
     expect(html).toContain('data-testid="event-spots-left"');
     expect(html).toContain(">Full</span>");
-    expect(html).toContain("This one&#39;s full. Cap is 4.");
+    expect(html).toContain("This one's full. Cap is 4.");
     expect(html).toContain('data-testid="waitlist-join"');
     expect(html).not.toContain('data-testid="rsvp-going"');
   });
@@ -142,7 +142,7 @@ describe("Event page spots-left and capacity display (fixture-only)", () => {
     expect(response.status).toBe(200);
     expect(html).toContain("<span data-count>6 of 4 going</span>");
     expect(html).toContain(">Full</span>");
-    expect(html).toContain("This one&#39;s full. Cap is 4.");
+    expect(html).toContain("This one's full. Cap is 4.");
     expect(html).toContain('data-testid="waitlist-join"');
     expect(html).not.toContain('data-testid="rsvp-going"');
   });
@@ -154,7 +154,7 @@ describe("Event page spots-left and capacity display (fixture-only)", () => {
     expect(response.status).toBe(200);
     expect(html).toContain('data-capacity=""');
     expect(html).toContain("<span data-count>3 going</span>");
-    expect(html).not.toContain('data-testid="event-spots-left"');
+    expect(html).toContain('data-testid="event-spots-left" data-spots hidden');
     expect(html).not.toContain("spots left");
     expect(html).not.toContain("Cap is");
     expect(html).toContain('data-testid="rsvp-going"');

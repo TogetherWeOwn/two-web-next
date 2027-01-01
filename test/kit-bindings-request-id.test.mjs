@@ -15,7 +15,8 @@ const dbStub = "export async function dbFor() { return null; };";
 const alertsStub = `export function alertRequestError(err, fields) {
   globalThis.__bindingAlertCalls.push({ err, fields });
 }`;
-const journeyStub = "export const JOURNEY_TTL_SECONDS = 600;";
+const journeyStub = `export const JOURNEY_TTL_SECONDS = 600;
+export const LOGIN_INTENDED_COOKIE = "__Host-two_login_intended";`;
 
 async function bundleRoute(entryRelPath, stubs) {
   const virtualModules = new Map(Object.entries(stubs));

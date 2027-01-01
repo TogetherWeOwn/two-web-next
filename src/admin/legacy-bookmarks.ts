@@ -1,4 +1,5 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
+import type { Env } from "../env";
 import { isDatabaseUnavailable } from "../db/errors";
 import { bufferedMemberText } from "../member-reads";
 import { dbFor } from "./db";
@@ -38,16 +39,25 @@ export async function featuredLegacyEdit(c: Context<QueuePreviewVars>, legacyId:
   const resource = "featured_contents";
   const route = "admin.featured.legacy-edit";
   c.set("access", { resource, action: "view", route });
-  if (!/^[1-9]\d*$/.test(legacyId)) return featuredNotFound(c);
+  const target = await featuredBookmarkTarget(c.env, legacyId);
+  if (target === "missing") return featuredNotFound(c);
+  if (target === "unavailable") return bufferedMemberText(c, "Admin temporarily unavailable", 503);
+  return legacyRedirect(c, target.location, resource, route);
+}
+
+export async function featuredBookmarkTarget(
+  env: Env,
+  legacyId: string,
+): Promise<"missing" | "unavailable" | { location: string }> {
+  if (!/^[1-9]\d*$/.test(legacyId)) return "missing";
   try {
-    const db = await dbFor(c);
+    const db = await dbFor({ env });
     if (db) {
       const id = await getFeaturedIdByLegacyId(db, legacyId);
-      if (id === null) return featuredNotFound(c);
-      return legacyRedirect(c, `/admin/featured/${id}`, resource, route);
+      return id === null ? "missing" : { location: `/admin/featured/${id}` };
     }
   } catch (error) {
     if (isDatabaseUnavailable(error)) throw error;
   }
-  return bufferedMemberText(c, "Admin temporarily unavailable", 503);
+  return "unavailable";
 }

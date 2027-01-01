@@ -25,7 +25,11 @@ export type SavedEdition = AccountGame &
   };
 export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
 export const MAX_ALERT_CENTS = 100_000;
-export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
+export type OwnedGameList =
+  | { complete: true; games: AccountGame[] }
+  | { complete: false; shown: AccountGame[] };
+export type AccountGameLists = Record<GameListKind | "hidden", AccountGame[]> & {
+  owned: OwnedGameList;
   alerts: Record<string, PriceAlert>;
   unpriced: string[];
 };
@@ -81,10 +85,14 @@ export function isIgdbId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
 }
 
-const pruneHidden = (memberId: string, slug?: string) => sql`
+function pruneHidden(memberId: string, slug?: string, from?: GameListKind) {
+  const onList = from ? sql` AND l.list = ${from}` : sql``;
+  const named = slug ? sql` OR (g.slug = ${slug}${onList})` : sql``;
+  return sql`
   DELETE FROM ${lists} l USING ${games} g
   WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
-    AND (NOT (g.allowlisted AND g.fetched_at IS NOT NULL)${slug ? sql` OR g.slug = ${slug}` : sql``})`;
+    AND (NOT (g.allowlisted AND g.fetched_at IS NOT NULL)${named})`;
+}
 
 export function accountGameLists(db: Db) {
   return {
@@ -179,7 +187,7 @@ export function accountGameLists(db: Db) {
           .orderBy(desc(lists.addedAt), games.igdbId)
           .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
       );
-      const owned = await keyedMemberRead(() =>
+      const ownedRows = await keyedMemberRead(() =>
         db
           .select({ memberId: memberSteamLinks.memberId, ...gameFields })
           .from(memberSteamLinks)
@@ -193,8 +201,12 @@ export function accountGameLists(db: Db) {
             ),
           )
           .orderBy(desc(memberSteamGames.playtimeMinutes), games.igdbId)
-          .limit(MAX_OWNED_GAMES_READ),
+          .limit(MAX_OWNED_GAMES_READ + 1),
       );
+      const owned: OwnedGameList =
+        ownedRows.length > MAX_OWNED_GAMES_READ
+          ? { complete: false, shown: ownedRows.slice(0, MAX_OWNED_GAMES_READ).map(game) }
+          : { complete: true, games: ownedRows.map(game) };
       const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
       const alerting = shown.some((r) => r.list === "wishlist" && r.belowCents !== null);
       const current = alerting
@@ -206,7 +218,7 @@ export function accountGameLists(db: Db) {
                 and(
                   eq(lists.memberId, memberId),
                   eq(lists.list, "wishlist"),
-                  sql`${lists.alertSetAt} > ${lists.addedAt}`,
+                  eq(lists.alertAddedAt, lists.addedAt),
                 ),
               )
               .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
@@ -216,7 +228,7 @@ export function accountGameLists(db: Db) {
       return {
         wishlist: shown.filter((row) => row.list === "wishlist").map(game),
         ignored: shown.filter((row) => row.list === "ignored").map(game),
-        owned: owned.map(game),
+        owned,
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
         unpriced: shown
           .filter((row) => row.list === "wishlist" && row.steamAppId === null)
@@ -285,16 +297,52 @@ export function accountGameLists(db: Db) {
             -- Moving a game between lists drops its price alert, including one an
             -- older Worker left on an ignored row.
             DO UPDATE SET list = excluded.list, added_at = CASE
-              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END,
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE statement_timestamp() END,
               alert_below_cents = CASE
                 WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
               alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
               alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord,
-              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END
+              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END,
+              alert_added_at = CASE
+                WHEN ${lists}.list = excluded.list THEN ${lists}.alert_added_at END
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
         return false;
+      });
+    },
+
+    /**
+     * Adds a game to the wishlist only if the member has no row for it. Any existing
+     * entry, its list, date and alert stay as the member left them.
+     */
+    async add(memberId: string, igdbId: number): Promise<"added" | "kept" | "refused"> {
+      if (!isIgdbId(igdbId)) return "refused";
+      return db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        if (!owner) return "refused";
+        await tx.execute(sql`SAVEPOINT account_game_list_add`);
+        const rows = await tx.execute(sql`
+          WITH purged AS (${pruneHidden(memberId)} RETURNING l.igdb_id)
+          INSERT INTO ${lists} (member_id, igdb_id, list)
+          SELECT ${memberId}, g.igdb_id, 'wishlist'
+          FROM ${games} g
+          WHERE g.igdb_id = ${igdbId} AND g.allowlisted AND g.fetched_at IS NOT NULL
+            AND (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId})
+              - (SELECT count(*) FROM purged) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
+          ON CONFLICT (member_id, igdb_id) DO NOTHING
+          RETURNING 1`);
+        if (rows.length === 1) return "added";
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_add`);
+        const [kept] = await tx
+          .select({ list: lists.list })
+          .from(lists)
+          .where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
+        return kept ? "kept" : "refused";
       });
     },
 
@@ -336,6 +384,7 @@ export function accountGameLists(db: Db) {
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
             alertSetAt: alert ? sql`clock_timestamp()` : null,
+            alertAddedAt: alert ? lists.addedAt : null,
           })
           .where(
             and(
@@ -351,14 +400,15 @@ export function accountGameLists(db: Db) {
       });
     },
 
-    async remove(memberId: string, slug: string): Promise<void> {
+    /** `from` is the list the member removed the game from. A game on the other list stays. */
+    async remove(memberId: string, slug: string, from?: GameListKind): Promise<void> {
       await db.transaction(async (tx) => {
         await tx
           .select({ id: users.id })
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
-        await tx.execute(pruneHidden(memberId, slug));
+        await tx.execute(pruneHidden(memberId, slug, from));
       });
     },
   };

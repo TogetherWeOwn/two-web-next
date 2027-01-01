@@ -10,7 +10,7 @@ export type VisibleFeatured = Pick<
 
 /**
  * The one place a stored link is judged before it can become a public href
- * (Hono and Kit homepages both read through the two readers below; the admin
+ * (the homepage uses the two readers below and the admin
  * Homepage previews judge their preview copy with it too). A row saved before
  * the save-time policy, or written around the form, keeps its title and body
  * but loses its link.
@@ -129,10 +129,12 @@ export async function listPublishedFeatured(
   db: Db,
   now = new Date(),
   status?: { saturated: boolean },
+  onSelect?: () => void,
 ): Promise<PublishedFeatured[]> {
   return withPublishedFeaturedRead(() =>
     db.transaction(async (tx) => {
       await tx.execute(featuredTimeoutGuard());
+      onSelect?.();
       const rows = await tx
         .select({
           id: featuredContents.id,

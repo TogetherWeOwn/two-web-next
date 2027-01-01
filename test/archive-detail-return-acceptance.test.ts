@@ -1,6 +1,6 @@
 // route-inventory: GET /events/past
 // route-inventory: GET /e/:key
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as access from "../src/admin/store-access";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
@@ -9,25 +9,13 @@ import {
   QUERY,
   RAW_QUERY,
   attendeeId,
-  compileReturnTwins,
   eventKey,
   returnFixture,
-  type Viewer,
 } from "./helpers/archive-detail-return-acceptance";
-import {
-  archiveTwins,
-  eventKeys,
-  linksIn,
-  type ArchiveTwin,
-} from "./helpers/past-archive-search-acceptance";
+import { eventKeys, linksIn } from "./helpers/past-archive-search-acceptance";
 
-let twins: Awaited<ReturnType<typeof compileReturnTwins>>;
 let source: ReturnType<typeof returnFixture>;
 let audited: string[][];
-beforeAll(async () => {
-  twins = await compileReturnTwins();
-});
-afterAll(() => twins?.dispose());
 beforeEach(() => {
   __resetAnonEventCacheForTests();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -47,14 +35,8 @@ afterEach(() => {
 const relative = (url: URL) => url.pathname + url.search;
 const archivePath = (q = RAW_QUERY, page = "2") =>
   `/events/past?${new URLSearchParams({ page, q })}`;
-async function detail(twin: ArchiveTwin, url: URL, viewer: Viewer = "guest") {
-  return twins.detail(twin, url, source, viewer, async (entry) => {
-    audited.push(entry.subjectUserIds);
-    return true;
-  });
-}
-async function card(twin: ArchiveTwin, q = RAW_QUERY, page = "2", enhanced = false) {
-  const response = await twins.archive(twin, archivePath(q, page), source, enhanced);
+async function card(q = RAW_QUERY, page = "2", enhanced = false) {
+  const response = await source.archive(archivePath(q, page), enhanced);
   expect(response.status).toBe(200);
   const html = await response.text();
   const link = linksIn(html).find((link) => link.url.pathname === DETAIL_PATH);
@@ -141,15 +123,14 @@ function privateDetail(response: Response) {
   expect(response.headers.get("vary")).toBe("Cookie");
 }
 
-describe.each(archiveTwins)("%s archive → detail → same results", (twin) => {
+describe("Kit archive → detail → same results", () => {
   it("CONTROL: the fixture serves a real member roster, bounded lookahead and clean public destinations", async () => {
     source.setEvent({
       status: "published",
       startsAt: new Date("2031-01-10T20:00:00Z"),
       endsAt: new Date("2031-01-10T22:00:00Z"),
     });
-    const response = await detail(
-      twin,
+    const response = await source.detail(
       new URL(`${DETAIL_PATH}?attendees=2`, ARCHIVE_ORIGIN),
       "member",
     );
@@ -167,12 +148,9 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   it("CONTROL: a failed audit still refuses member bytes even when arbitrary browse context is present", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(access.recordAccess).mockResolvedValue(false);
-    const response = await twins.detail(
-      twin,
+    const response = await source.detail(
       new URL(`${DETAIL_PATH}?returnTo=/events/past&page=2`, ARCHIVE_ORIGIN),
-      source,
       "member",
-      async () => false,
     );
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -182,7 +160,7 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   it.each([false, true])(
     "native/enhanced HTML card carries normalized Unicode/quoted query and page (enhanced=%s)",
     async (enhanced) => {
-      const { url, html } = await card(twin, RAW_QUERY, "2suffix", enhanced);
+      const { url, html } = await card(RAW_QUERY, "2suffix", enhanced);
       expect(eventKeys(html)).toEqual([5, 4, 3, 2, 1].map(eventKey));
       expect(url.origin).toBe(ARCHIVE_ORIGIN);
       expect(url.pathname).toBe(DETAIL_PATH);
@@ -194,50 +172,50 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   );
 
   it("opens independently in a same tab/new tab and survives a fresh document reload without referrer/storage", async () => {
-    const { url } = await card(twin);
+    const { url } = await card();
     for (let visit = 0; visit < 3; visit++) {
-      const response = await detail(twin, new URL(url.href));
+      const response = await source.detail(new URL(url.href));
       expect(response.status).toBe(200);
       privateDetail(response);
       const html = await response.text();
       const back = archiveReturn(html);
-      const returned = await twins.archive(twin, relative(back), source);
+      const returned = await source.archive(relative(back));
       expect(eventKeys(await returned.text())).toEqual([5, 4, 3, 2, 1].map(eventKey));
     }
   });
 
-  it("understands the other archive twin's context too", async () => {
-    const { url } = await card(twin === "Hono" ? "Kit" : "Hono");
-    const response = await detail(twin, url);
+  it("opens an enhanced archive card in a new guest request", async () => {
+    const { url } = await card(RAW_QUERY, "2", true);
+    const response = await source.detail(url);
     expect(response.status).toBe(200);
     archiveReturn(await response.text());
   });
 
   it("normalizes an admitted raw query at the detail boundary as well as at the producer", async () => {
-    const { url } = await card(twin);
+    const { url } = await card();
     const names = fields(url);
     url.searchParams.set(names.q, RAW_QUERY);
-    archiveReturn(await (await detail(twin, url)).text());
+    archiveReturn(await (await source.detail(url)).text());
   });
 
   it("retains an unfiltered archive page and the ordinary first page, not an invented search", async () => {
     for (const page of ["1", "2"]) {
-      const response = await twins.archive(twin, `/events/past?page=${page}`, source);
+      const response = await source.archive(`/events/past?page=${page}`);
       const url = linksIn(await response.text()).find((link) =>
         link.url.pathname.startsWith("/e/"),
       )!.url;
       const html = await (
-        await detail(twin, new URL(DETAIL_PATH + url.search, ARCHIVE_ORIGIN))
+        await source.detail(new URL(DETAIL_PATH + url.search, ARCHIVE_ORIGIN))
       ).text();
       archiveReturn(html, page, null);
     }
   });
 
   it("preserves archive context independently of attendee page, pager and refresh without leaking lookahead", async () => {
-    const { url } = await card(twin);
+    const { url } = await card();
     let current = new URL(url.href);
     for (const page of [1, 2, 3]) {
-      const response = await detail(twin, current, "member");
+      const response = await source.detail(current, "member");
       expect(response.status).toBe(200);
       privateDetail(response);
       const html = await response.text();
@@ -249,10 +227,9 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
       );
       expect(audited.at(-1)).toEqual(expectedIds);
       archiveReturn(html);
-      const refreshLabel = twin === "Kit" ? "Refresh sign-ups" : "Refresh attendees";
-      const refresh = linksIn(html).find((link) => link.label === refreshLabel)!.url;
+      const refresh = linksIn(html).find((link) => link.label === "Refresh sign-ups")!.url;
       expect(refresh.searchParams.get("attendees") ?? "1").toBe(String(page));
-      expect(relative(archiveReturn(await (await detail(twin, refresh, "member")).text()))).toBe(
+      expect(relative(archiveReturn(await (await source.detail(refresh, "member")).text()))).toBe(
         relative(archiveReturn(html)),
       );
       if (page < 3) {
@@ -264,7 +241,7 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
       } else {
         const prev = linksIn(html).find((link) => link.url.searchParams.get("attendees") === "2");
         expect(prev).toBeDefined();
-        archiveReturn(await (await detail(twin, prev!.url, "member")).text());
+        archiveReturn(await (await source.detail(prev!.url, "member")).text());
       }
     }
   });
@@ -273,21 +250,21 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
     "preserves admitted literal query %s rather than treating it as a return URL",
     async (query) => {
       source.setArchiveQuery(query);
-      const { url } = await card(twin, query);
+      const { url } = await card(query);
       fields(url, query);
-      archiveReturn(await (await detail(twin, url)).text(), "2", query);
+      archiveReturn(await (await source.detail(url)).text(), "2", query);
     },
   );
 
   it("keeps canonical, copy, social, ICS and Google Calendar targets context-free", async () => {
-    const { url } = await card(twin);
+    const { url } = await card();
     url.searchParams.set("attendees", "2");
     source.setEvent({
       status: "published",
       startsAt: new Date("2031-01-10T20:00:00Z"),
       endsAt: new Date("2031-01-10T22:00:00Z"),
     });
-    const html = await (await detail(twin, url, "member")).text();
+    const html = await (await source.detail(url, "member")).text();
     cleanDestinations(html);
     archiveReturn(html);
   });
@@ -295,8 +272,8 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   it.each(["guest", "outsider"] as const)(
     "does not turn archive context into a member grant for %s",
     async (viewer) => {
-      const { url } = await card(twin);
-      const response = await detail(twin, url, viewer);
+      const { url } = await card();
+      const response = await source.detail(url, viewer);
       expect(response.status).toBe(200);
       privateDetail(response);
       const html = await response.text();
@@ -312,9 +289,9 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   it.each(["draft", "cancelled", "missing"] as const)(
     "does not change %s visibility or served status",
     async (status) => {
-      const { url } = await card(twin);
+      const { url } = await card();
       source.setEvent(status === "missing" ? null : { status });
-      const response = await detail(twin, url, "guest");
+      const response = await source.detail(url, "guest");
       expect(response.status).toBe(status === "draft" ? 403 : status === "cancelled" ? 410 : 404);
       expect(await response.text()).not.toContain("return-attendee-");
       expect(audited).toEqual([]);
@@ -322,7 +299,7 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   );
 
   it("keeps direct visits on All events", async () => {
-    fallback(await (await detail(twin, new URL(DETAIL_PATH, ARCHIVE_ORIGIN))).text());
+    fallback(await (await source.detail(new URL(DETAIL_PATH, ARCHIVE_ORIGIN))).text());
   });
 
   it.each([
@@ -335,7 +312,7 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   ])("does not accept arbitrary/unrelated return URL %s", async (returnTo) => {
     const url = new URL(DETAIL_PATH, ARCHIVE_ORIGIN);
     url.search = new URLSearchParams({ returnTo, return: returnTo, next: returnTo }).toString();
-    const response = await detail(twin, url);
+    const response = await source.detail(url);
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();
     fallback(await response.text());
@@ -352,11 +329,11 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   ])(
     "rejects invalid structured archive page %s after proving the unmodified context is accepted",
     async (badPage) => {
-      const { url } = await card(twin);
+      const { url } = await card();
       const names = fields(url);
-      archiveReturn(await (await detail(twin, url)).text());
+      archiveReturn(await (await source.detail(url)).text());
       url.searchParams.set(names.page, badPage);
-      const response = await detail(twin, url);
+      const response = await source.detail(url);
       expect(response.status).toBe(200);
       fallback(await response.text());
     },
@@ -365,20 +342,20 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
   it.each(["🌌".repeat(256), " ".repeat(256), "\0".repeat(256)])(
     "rejects raw over-bound structured archive query before normalization",
     async (badQuery) => {
-      const { url } = await card(twin);
+      const { url } = await card();
       const names = fields(url);
-      archiveReturn(await (await detail(twin, url)).text());
+      archiveReturn(await (await source.detail(url)).text());
       url.searchParams.set(names.q, badQuery);
-      fallback(await (await detail(twin, url)).text());
+      fallback(await (await source.detail(url)).text());
     },
   );
 
   it.each(["same-page", "different-page", "same-query", "different-query"] as const)(
     "rejects duplicate/ambiguous context (%s), not first-value-wins",
     async (duplicate) => {
-      const { url } = await card(twin);
+      const { url } = await card();
       const names = fields(url);
-      archiveReturn(await (await detail(twin, url)).text());
+      archiveReturn(await (await source.detail(url)).text());
       url.searchParams.append(
         duplicate.endsWith("page") ? names.page : names.q,
         duplicate === "same-page"
@@ -389,16 +366,16 @@ describe.each(archiveTwins)("%s archive → detail → same results", (twin) => 
               ? QUERY
               : "other",
       );
-      fallback(await (await detail(twin, url)).text());
+      fallback(await (await source.detail(url)).text());
     },
   );
 
   it("rejects malformed UTF-8 in context rather than creating a different search", async () => {
-    const { url } = await card(twin);
+    const { url } = await card();
     const names = fields(url);
-    archiveReturn(await (await detail(twin, url)).text());
+    archiveReturn(await (await source.detail(url)).text());
     url.searchParams.delete(names.q);
     url.search += `&${encodeURIComponent(names.q)}=%E0%A4%A`;
-    fallback(await (await detail(twin, url)).text());
+    fallback(await (await source.detail(url)).text());
   });
 });

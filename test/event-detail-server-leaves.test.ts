@@ -1,8 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { EventMetadata } from "../src/events/detail-leaves";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
 import { kitOpenSeat, kitSeatActionBar } from "../src/events/kit-seat-actions";
 import { ATTENDEE_PAGE_SIZE, type PublicEvent } from "../src/events/reads";
@@ -141,12 +139,6 @@ describe("shared event detail server leaves", () => {
       "?attendees=2&bad=secret",
     );
     expect(renderEventLeaves(model).metadata).toContain("&lt;svg");
-    const honoMetadata = jsx(EventMetadata, {
-      model,
-      showTimeFromNow: true,
-      showSpotsLeft: true,
-    }).toString();
-    expect(honoMetadata).toContain("&lt;script&gt;host&lt;/script&gt;");
     expect(renderEventLeaves(model).roster).toContain("&lt;img src=x>0");
     expect(renderEventLeaves(model).roster).not.toMatch(/<(?:img|svg|script)\b/);
     expect(renderEventLeaves(model).roster).toContain(`owner-${ATTENDEE_PAGE_SIZE - 1}`);
@@ -272,18 +264,12 @@ describe("shared event detail server leaves", () => {
     ).toEqual({ state: "saved", title: "You're in", detail: "Starts at 21:00" });
   });
 
-  it("keeps review form-free and the cancelled hidden-row difference explicit", async () => {
+  it("keeps review form-free and retains the cancelled time row", async () => {
     const { model } = await resolve({ status: "cancelled" }, member, "?review=1");
     expect(renderEventLeaves(model).rsvp).toContain("RSVP is disabled in preview.");
     expect(renderEventLeaves(model).rsvp).not.toContain("<form");
     expect(renderEventLeaves(model).rsvp).not.toContain("data-island");
     expect(renderEventLeaves(model).metadata).toContain("data-event-time-from-now");
-    const hono = jsx(EventMetadata, {
-      model,
-      showTimeFromNow: false,
-      showSpotsLeft: false,
-    }).toString();
-    expect(hono).not.toContain("data-event-time-from-now");
   });
 
   it("retains fallback times, wire-year text, timezone mounts and empty-roster copy", async () => {

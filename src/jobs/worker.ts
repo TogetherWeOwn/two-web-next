@@ -38,6 +38,7 @@ import type {
   TxClient,
   UniqueLock,
 } from "./types";
+import { syncLeaderboardHides } from "./leaderboard-hides";
 import { dispatchSyncEvent } from "./sync-event";
 import { pgEventStore } from "./events";
 
@@ -221,6 +222,14 @@ export async function handleScheduled(
     dispatchSql = sqlFor(env);
     const sqlClient: ReturnType<typeof sqlFor> = sql;
     const dispatchClient: ReturnType<typeof sqlFor> = dispatchSql;
+    if (controller.cron === RECONCILE_CRON) {
+      // First and on its own, so a failure here or in reconcile never stops the other.
+      try {
+        await syncLeaderboardHides(dispatchClient, env);
+      } catch (err) {
+        alertScheduledFailing("leaderboard:hides", err);
+      }
+    }
     let pruneCapped = false;
     let pruneFailures: { error: unknown }[] = [];
     let pruneHadWork = false;

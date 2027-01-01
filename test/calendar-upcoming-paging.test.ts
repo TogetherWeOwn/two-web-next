@@ -1,4 +1,3 @@
-import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { eventSearchLogs } from "../src/db/admin-schema";
@@ -10,7 +9,7 @@ import {
   normalizeUpcomingPage,
   rankUpcoming,
 } from "../src/events/reads";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import {
   calendarGridRange,
   calendarMonthEmptyCopy,
@@ -31,7 +30,7 @@ const NOW = new Date("2060-06-01T00:00:00Z");
 
 const routeEnv = (adminDb: EnvWithAdminDb["ADMIN_DB"]) =>
   ({
-    APP_URL: "https://next.example.test",
+    APP_URL: "https://togetherweown.com",
     DISCORD_CLIENT_ID: "fixture",
     DISCORD_CLIENT_SECRET: "fixture",
     DISCORD_GUILD_ID: "fixture",
@@ -43,12 +42,7 @@ const routeEnv = (adminDb: EnvWithAdminDb["ADMIN_DB"]) =>
   }) as unknown as Env;
 
 const app = () => {
-  const application = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(
-    application,
-    async () => null,
-    async () => null,
-  );
+  const application = eventPages();
   return application;
 };
 
@@ -77,7 +71,7 @@ const cards = (html: string): string[] =>
 async function calendarTwins(db: NonNullable<EnvWithAdminDb["ADMIN_DB"]>, path: string) {
   __resetAnonEventCacheForTests();
   const env = routeEnv(db);
-  const hono = await app().request(path, {}, env);
+  const served = await app().request(path, {}, env);
   const url = new URL(path, env.APP_URL);
   const headers: Record<string, string> = {};
   const model = await loadEventsPage({
@@ -94,9 +88,9 @@ async function calendarTwins(db: NonNullable<EnvWithAdminDb["ADMIN_DB"]>, path: 
     discordForFn: () => ({ upcoming: async () => [], lastReadFailed: () => false }),
   });
   const kit = await renderEventsHtml(model, headers);
-  expect(hono.status).toBe(200);
+  expect(served.status).toBe(200);
   expect(kit.status).toBe(200);
-  return [await hono.text(), kit.body];
+  return [await served.text(), kit.body];
 }
 
 describe("upcoming page numbers", () => {

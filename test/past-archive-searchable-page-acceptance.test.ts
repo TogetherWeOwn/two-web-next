@@ -1,5 +1,6 @@
 // route-inventory: GET /events/past
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteApp } from "./helpers/site-app";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests } from "../src/events/anon-cache";
 import {
   EVENTS_SEARCH_TOO_LONG_COPY,
@@ -14,12 +15,9 @@ import {
   ARCHIVE_QUERY,
   archiveReadFixture,
   archiveRows,
-  archiveTwins,
-  compileArchiveKit,
   eventKeys,
   firstMatchKeys,
   linksIn,
-  requestArchive,
 } from "./helpers/past-archive-search-acceptance";
 
 vi.mock("../src/events/search-log", async (original) => ({
@@ -27,11 +25,6 @@ vi.mock("../src/events/search-log", async (original) => ({
   recordSearch: vi.fn(async () => {}),
 }));
 
-let kit: Awaited<ReturnType<typeof compileArchiveKit>>;
-beforeAll(async () => {
-  kit = await compileArchiveKit();
-}, 60_000);
-afterAll(() => kit?.dispose());
 beforeEach(() => {
   __resetAnonEventCacheForTests();
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -94,7 +87,7 @@ function pagerNav(html: string): string {
   return match![1]!;
 }
 
-// Valueless zone attributes render bare (`>`, Kit `=""`, Hono `="true"`);
+// Valueless zone attributes render bare or with an explicit value;
 // the lookahead accepts all three spellings but never a longer name.
 const zoneCount = (html: string, zone: string): number =>
   [...html.matchAll(new RegExp(`${zone}(?=[\\s>=])`, "g"))].length;
@@ -134,12 +127,12 @@ function expectSearchForm(html: string, expectedQuery?: string) {
   return form;
 }
 
-describe.each(archiveTwins)("%s searchable past page", (twin) => {
+describe("Kit searchable past page", () => {
   it.each(["/events/past", searchPath(ARCHIVE_QUERY, 1), searchPath(ARCHIVE_QUERY, 2)])(
     "renders one GET search form with a q field and no page state on %s",
     async (path) => {
       const source = archiveReadFixture();
-      const html = await (await requestArchive(twin, path, source.env, kit)).text();
+      const html = await (await siteApp.request(path, {}, source.env)).text();
       expectSearchForm(html, path === "/events/past" ? "" : ARCHIVE_QUERY);
     },
   );
@@ -147,26 +140,23 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
   it("renders the search form on empty and out-of-range states, not just result pages", async () => {
     const source = archiveReadFixture();
     source.replaceRows([]);
-    expectSearchForm(
-      await (await requestArchive(twin, "/events/past", source.env, kit)).text(),
-      "",
-    );
+    expectSearchForm(await (await siteApp.request("/events/past", {}, source.env)).text(), "");
     source.replaceRows(archiveRows());
     expectSearchForm(
-      await (await requestArchive(twin, searchPath(ARCHIVE_QUERY, 999), source.env, kit)).text(),
+      await (await siteApp.request(searchPath(ARCHIVE_QUERY, 999), {}, source.env)).text(),
       ARCHIVE_QUERY,
     );
   });
 
   it("submits a fresh search to page one with q carried into the pager", async () => {
     const source = archiveReadFixture();
-    const landing = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const landing = await (await siteApp.request("/events/past", {}, source.env)).text();
     const form = expectSearchForm(landing, "");
     const submit = new URL(form.action.href);
     submit.searchParams.set("q", ARCHIVE_QUERY);
     expect(submit.pathname).toBe("/events/past");
     expect(submit.searchParams.has("page")).toBe(false);
-    const results = await requestArchive(twin, submit.pathname + submit.search, source.env, kit);
+    const results = await siteApp.request(submit.pathname + submit.search, {}, source.env);
     expect(results.status).toBe(200);
     const html = await results.text();
     expect(html).toContain('data-page="1"');
@@ -182,19 +172,19 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
     [searchPath(ARCHIVE_QUERY, 2), "Page 2 of 2"],
   ])("shows pager position %s on %s", async (path, position) => {
     const source = archiveReadFixture();
-    const html = await (await requestArchive(twin, path, source.env, kit)).text();
+    const html = await (await siteApp.request(path, {}, source.env)).text();
     expect(pagerNav(html)).toContain(position);
   });
 
   it("preserves the Newer/Older pager links on plain and searched pages", async () => {
     const source = archiveReadFixture();
-    const plain = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const plain = await (await siteApp.request("/events/past", {}, source.env)).text();
     expect(linksIn(plain).filter((link) => link.pager)).toHaveLength(1);
     const older = linksIn(plain).find((link) => link.pager)!;
     expect(older.label).toBe("Older");
     expect(older.url.pathname + older.url.search).toBe("/events/past?page=2");
     const first = await (
-      await requestArchive(twin, searchPath(ARCHIVE_QUERY, 1), source.env, kit)
+      await siteApp.request(searchPath(ARCHIVE_QUERY, 1), {}, source.env)
     ).text();
     const firstPager = linksIn(first).filter((link) => link.pager);
     expect(firstPager).toHaveLength(1);
@@ -202,7 +192,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
     expect(firstPager[0]!.url.searchParams.get("page")).toBe("2");
     expect(firstPager[0]!.url.searchParams.get("q")).toBe(ARCHIVE_QUERY);
     const second = await (
-      await requestArchive(twin, searchPath(ARCHIVE_QUERY, 2), source.env, kit)
+      await siteApp.request(searchPath(ARCHIVE_QUERY, 2), {}, source.env)
     ).text();
     const secondPager = linksIn(second).filter((link) => link.pager);
     expect(secondPager).toHaveLength(1);
@@ -213,7 +203,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
 
   it("keeps the empty-search copy and clear-search recovery distinct from out-of-range", async () => {
     const source = archiveReadFixture();
-    const response = await requestArchive(twin, searchPath("no such meeting"), source.env, kit);
+    const response = await siteApp.request(searchPath("no such meeting"), {}, source.env);
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(eventKeys(html)).toEqual([]);
@@ -234,7 +224,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
   it("keeps the never-run archive copy, join pitch and bare canonical", async () => {
     const source = archiveReadFixture();
     source.replaceRows([]);
-    const html = await (await requestArchive(twin, "/events/past", source.env, kit)).text();
+    const html = await (await siteApp.request("/events/past", {}, source.env)).text();
     expect(eventKeys(html)).toEqual([]);
     expect(html).toContain(`data-testid="${PAST_EVENTS_EMPTY_TESTID}"`);
     expect(html).toContain(PAST_EVENTS_COPY.empty);
@@ -246,7 +236,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
   it("keeps the out-of-range copy, total and q-carrying recovery on searched far pages", async () => {
     const source = archiveReadFixture();
     const html = await (
-      await requestArchive(twin, searchPath(ARCHIVE_QUERY, 999), source.env, kit)
+      await siteApp.request(searchPath(ARCHIVE_QUERY, 999), {}, source.env)
     ).text();
     expect(eventKeys(html)).toEqual([]);
     expect(html).toContain(`data-testid="${PAST_EVENTS_OUT_OF_RANGE_TESTID}"`);
@@ -262,9 +252,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
 
   it("keeps the fragment-turn inputs consistent on searched pages", async () => {
     const source = archiveReadFixture();
-    const html = await (
-      await requestArchive(twin, searchPath(ARCHIVE_QUERY, 2), source.env, kit)
-    ).text();
+    const html = await (await siteApp.request(searchPath(ARCHIVE_QUERY, 2), {}, source.env)).text();
     for (const zone of ["data-archive-state", "data-archive-list", "data-archive-pager"]) {
       expect(zoneCount(html, zone), `expected exactly one ${zone}`).toBe(1);
     }
@@ -278,7 +266,7 @@ describe.each(archiveTwins)("%s searchable past page", (twin) => {
 
   it("leaves the overlong-q 422 path untouched: reject before reads", async () => {
     const source = archiveReadFixture();
-    const response = await requestArchive(twin, searchPath("x".repeat(256)), source.env, kit);
+    const response = await siteApp.request(searchPath("x".repeat(256)), {}, source.env);
     expect(response.status).toBe(422);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("cache-control")).not.toContain("public");

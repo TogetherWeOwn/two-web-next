@@ -71,31 +71,28 @@ const cases = [
   },
 ];
 
-for (const twin of ["Hono", "Kit"] as const) {
-  describe(`${twin}: month-empty continuation membership`, () => {
-    it.each(cases)("$name", async ({ month, start, end, zone, days, empty }) => {
-      const html = await renderCalendar(
-        twin,
-        [gathering({ startsAt: new Date(start), endsAt: new Date(end), timezone: zone })],
-        { month, zone: "Asia/Tokyo" },
-      );
-      expect(calendarLinks(html).map((link) => link.day)).toEqual(days);
-      expect(html.includes('data-testid="calendar-month-empty"')).toBe(empty);
-    });
-
-    it("does not infer continuation days from a Discord transient's end", async () => {
-      const transient: DiscordTransient = {
-        discordId: "discord-only",
-        status: "active",
-        title: "Discord transient",
-        description: null,
-        location: null,
-        startsAt: new Date("2027-04-30T23:30:00Z"),
-        endsAt: new Date("2027-05-02T01:00:00Z"),
-      };
-      const html = await renderCalendar(twin, [transient], { month: "2027-05" });
-      expect(calendarLinks(html).map((link) => link.day)).toEqual(["2027-04-30"]);
-      expect(html).toContain('data-testid="calendar-month-empty"');
-    });
+describe(`Kit: month-empty continuation membership`, () => {
+  it.each(cases)("$name", async ({ month, start, end, zone, days, empty }) => {
+    const html = await renderCalendar(
+      [gathering({ startsAt: new Date(start), endsAt: new Date(end), timezone: zone })],
+      { month, zone: "Asia/Tokyo" },
+    );
+    expect(calendarLinks(html).map((link) => link.day)).toEqual(days);
+    expect(html.includes('data-testid="calendar-month-empty"')).toBe(empty);
   });
-}
+
+  it("does not infer continuation days from a Discord transient's end", async () => {
+    const transient: DiscordTransient = {
+      discordId: "discord-only",
+      status: "active",
+      title: "Discord transient",
+      description: null,
+      location: null,
+      startsAt: new Date("2027-04-30T23:30:00Z"),
+      endsAt: new Date("2027-05-02T01:00:00Z"),
+    };
+    const html = await renderCalendar([transient], { month: "2027-05" });
+    expect(calendarLinks(html).map((link) => link.day)).toEqual(["2027-04-30"]);
+    expect(html).toContain('data-testid="calendar-month-empty"');
+  });
+});

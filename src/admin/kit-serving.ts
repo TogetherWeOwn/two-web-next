@@ -1,9 +1,9 @@
-import type { Context } from "hono";
 import { exceptionClass } from "../alerts";
 import type { Env } from "../env";
-import { databaseUnavailable, forbidden } from "../errors";
+import { endpointFailure, forbiddenPageResponse } from "../error-responses";
+import { decodeRoutePath, decodeSinglePath } from "../http/path";
 import type { KitLocals } from "../kit-session";
-import { bounceToLogin } from "../return-journey";
+import { loginBounceResponse } from "../return-journey";
 import { decideKitAdminGuard } from "./kit-guard";
 
 export const KIT_ADMIN_OPS_ROUTES = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map(
@@ -50,6 +50,16 @@ const formPaths = [
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {
+  return matchForm(path, (part) => /^[A-Za-z0-9_-]+$/.test(part), routeId);
+}
+
+// Match the path before decoding a parameter. An escaped slash belongs to
+// the key and must reach the controller's validation, never a second route.
+export function adminWritePath(path: string) {
+  return matchForm(path, Boolean);
+}
+
+function matchForm(path: string, matches: (part: string) => boolean, routeId?: string | null) {
   const parts = path.split("/");
   return formPaths.find(([pattern, id]) => {
     if (routeId !== undefined && routeId !== id) return false;
@@ -57,9 +67,7 @@ export function adminFormPath(path: string, routeId?: string | null): string | u
     return (
       parts.length === expected.length &&
       expected.every((value, index) =>
-        value.startsWith(":")
-          ? /^[A-Za-z0-9_-]+$/.test(parts[index] ?? "")
-          : value === parts[index],
+        value.startsWith(":") ? matches(parts[index] ?? "") : value === parts[index],
       )
     );
   })?.[0];
@@ -73,17 +81,24 @@ export function admitsKitAdmin(
 ): boolean {
   if (isDataRequest) return false;
   const original = new URL(request.url);
+  if (
+    original.origin !== appUrl ||
+    original.pathname !== url.pathname ||
+    url.origin !== original.origin
+  ) {
+    return false;
+  }
+  const decoded = decodeSinglePath(original.pathname);
   return (
-    original.origin === appUrl &&
-    original.pathname === url.pathname &&
-    url.origin === original.origin &&
-    /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(original.pathname)
+    decoded !== null && !decoded.includes("%") && /^\/admin(?:\/[A-Za-z0-9_-]+)*$/.test(decoded)
   );
 }
 
 export async function kitAdminAdmission(
-  context: Context<{ Bindings: Env }>,
+  request: Request,
+  env: Env,
   readLocals: () => Promise<KitLocals> | undefined,
+  requestId?: string,
 ) {
   let locals: KitLocals | undefined;
   try {
@@ -91,19 +106,26 @@ export async function kitAdminAdmission(
   } catch (error) {
     console.warn("kit admin session bridge unavailable", { exception: exceptionClass(error) });
   }
-  const decision = decideKitAdminGuard(
-    { status: locals?.status, session: locals?.session },
-    context.req.path,
-  );
+  const path = decodeRoutePath(new URL(request.url).pathname);
+  const decision = decideKitAdminGuard({ status: locals?.status, session: locals?.session }, path);
   switch (decision.kind) {
     case "pass":
       return { ...decision, locals };
     case "guest":
-      return { kind: "refused", response: await bounceToLogin(context) } as const;
+      return {
+        kind: "refused",
+        response: await loginBounceResponse(request, path, env, requestId),
+      } as const;
     case "forbidden":
-      return { kind: "refused", response: await forbidden(context) } as const;
+      return {
+        kind: "refused",
+        response: await forbiddenPageResponse(request, requestId),
+      } as const;
     case "unavailable":
-      return { kind: "refused", response: await databaseUnavailable(context) } as const;
+      return {
+        kind: "refused",
+        response: await endpointFailure(request, requestId, new Headers(), true),
+      } as const;
   }
 }
 

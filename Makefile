@@ -19,6 +19,7 @@ fmt-check:
 	npx biome format .
 
 lint:
+	node ci/check-no-hono.mjs
 	npm run lint
 	node ci/check-script-paths.mjs
 
@@ -38,6 +39,8 @@ test-unit:
 
 test-smoke:
 	npm run test:smoke
+	npm run test:deploy-checks
+	npm run test:cutover-evidence
 
 test-tier0:
 	npm run test:tier0

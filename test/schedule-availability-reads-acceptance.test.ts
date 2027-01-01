@@ -50,11 +50,11 @@ function transport(rowCount: number) {
   } as unknown as Env;
   const session = vi.fn(async () => null);
   const journey = vi.fn(async () => null);
-  async function request(target: "Hono" | "Kit", path: string, island = false) {
+  async function request(target: "served page" | "component", path: string, island = false) {
     const req = new Request(new URL(path, ORIGIN), {
       headers: island ? { "x-two-island": "events-calendar" } : {},
     });
-    if (target === "Hono") return app.request(req, undefined, env);
+    if (target === "served page") return app.request(req, undefined, env);
     return dispatchEventsRequest(
       req,
       env,
@@ -87,7 +87,7 @@ function transport(rowCount: number) {
 
 beforeEach(() => __resetAnonEventCacheForTests());
 
-for (const target of ["Hono", "Kit"] as const) {
+for (const target of ["served page", "component"] as const) {
   describe(`${target} existing read/cache limits`, () => {
     for (const rowCount of [1, 12]) {
       for (const calendar of [false, true]) {
@@ -115,7 +115,7 @@ for (const target of ["Hono", "Kit"] as const) {
             calendar ? [20, 21, 200] : [20, 21],
           );
           expect(fixture.source.upcoming).toHaveBeenCalledTimes(1);
-          if (target === "Kit") expect(fixture.session).toHaveBeenCalledTimes(2);
+          if (target === "component") expect(fixture.session).toHaveBeenCalledTimes(2);
           expect(fixture.queries.every((q) => /^select\b/i.test(q.sql))).toBe(true);
         });
       }

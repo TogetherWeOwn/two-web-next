@@ -1,9 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
-import { EventsCalendarPage } from "../../src/events/pages";
 import type { PublicEvent } from "../../src/events/reads";
 import type { CalendarState, DiscordTransient } from "../../src/islands/contracts";
 import type { KitEventsLoadData } from "../../src/kit-events";
-import { renderEventsHtml } from "../helpers/kit-events-html";
 
 export const NOW = new Date("2035-10-20T12:00:00Z");
 export const ORIGIN = "https://schedule.example";
@@ -90,11 +87,6 @@ export function model(
     loginReturnTo: "/events",
     joinResult: null,
   };
-}
-
-export async function render(data: KitEventsLoadData, target: "Hono" | "Kit"): Promise<string> {
-  if (target === "Kit") return (await renderEventsHtml(data, {})).body;
-  return await jsx(EventsCalendarPage, { ...data }).toString();
 }
 
 export const PAUSED = /RSVPs?\s+(?:are\s+)?paused/i;

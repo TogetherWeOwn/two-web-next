@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import {
   MEMBER_PROFILE_ISLAND,
   POLLING,
@@ -21,7 +21,7 @@ import {
   rsvpTrapTripped,
 } from "../src/islands/contracts";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -50,7 +50,7 @@ const seed = (id: string, username: string) => ({
 async function setup(clock: () => number = Date.now) {
   const sessions = createMemorySessionStore(clock);
   const store = createMemoryProfileStore([seed(ALICE, "alice"), seed(BOB, "bob")]);
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async () => true,
@@ -79,7 +79,7 @@ async function setup(clock: () => number = Date.now) {
 }
 
 const patch = (
-  app: ReturnType<typeof profilesApp>,
+  app: ReturnType<typeof profilePages>,
   id: string,
   cookie: string,
   body: Record<string, unknown>,
@@ -302,7 +302,13 @@ describe("member-profile states rendered", () => {
     expect(profileFocusTarget("cancelled")).toBe("profile-name");
   });
   it("avatar: CDN srcset or null for the initial fallback; joined month", () => {
-    expect(profileAvatarSrcset(ALICE, "abc")?.srcset).toContain("size=256 3x");
+    const base = `https://cdn.discordapp.com/avatars/${ALICE}`;
+    expect(profileAvatarSrcset(ALICE, "abc123")).toEqual({
+      src: `${base}/abc123.png?size=128`,
+      srcset: `${base}/abc123.png?size=64 1x, ${base}/abc123.png?size=128 2x, ${base}/abc123.png?size=256 3x`,
+    });
+    expect(profileAvatarSrcset(ALICE, "a_abc123")?.src).toBe(`${base}/a_abc123.png?size=128`);
+    expect(profileAvatarSrcset(ALICE, null)).toBeNull();
     expect(profileAvatarSrcset(ALICE, "../x")).toBeNull();
     expect(profileJoinedMonth(new Date("2024-03-15T00:00:00Z"))).toBe("March 2024");
   });
@@ -318,16 +324,18 @@ describe("member-profile states rendered", () => {
       );
       const html = await response.text();
       expect(response.status).toBe(200);
-      expect(html).toContain(
-        'data-testid="profile-avatar" data-avatar="" aria-hidden="true" class="avatar"',
+      expect(html).toMatch(
+        /data-testid="profile-avatar" data-avatar="" aria-hidden="true" class="avatar\b/,
       );
       expect(html).toContain(`src="${profileAvatarSrcset(id, "abc")!.src}"`);
       expect(html).toContain(`srcset="${profileAvatarSrcset(id, "abc")!.srcset}"`);
       expect(html).toContain('alt="" width="64" height="64" loading="eager"');
-      expect(html).toContain(
-        `<span data-avatar-initial="" class="avatar-initial" hidden="">${id === ALICE ? "AL" : "BO"}</span>`,
-      );
-      expect(html).toContain('<script src="/islands/avatar.js" defer=""></script>');
+      expect(
+        html.match(
+          /<span data-avatar-initial="" class="avatar-initial[^"]*" hidden="">([^<]*)<\/span>/,
+        )?.[1],
+      ).toBe(id === ALICE ? "AL" : "BO");
+      expect(html).toContain('<script src="/islands/avatar.js" defer></script>');
       expect(html).not.toMatch(/\son(?:error|load)=/i);
       if (id === BOB) expect(html).not.toContain("/islands/member-profile.js");
     },
@@ -341,7 +349,9 @@ describe("member-profile states rendered", () => {
       const html = await (
         await app.request("/profile", { headers: { cookie: await cookie(ALICE, "alice") } }, env)
       ).text();
-      expect(html).toContain('<span data-avatar-initial="" class="avatar-initial">&lt;S</span>');
+      expect(html).toMatch(
+        /<span data-avatar-initial="" class="avatar-initial[^"]*">&lt;S<\/span>/,
+      );
       expect(html).not.toContain("cdn.discordapp.com/avatars/");
     },
   );

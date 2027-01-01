@@ -1,3 +1,5 @@
+import { exceptionClass } from "../alerts";
+import { isUnexplainedLoss } from "../db/errors";
 import { retireHomeGuestCache } from "../home-cache";
 import {
   PROFILE_COPY,
@@ -5,6 +7,7 @@ import {
   PROFILE_OPENED_AT_FIELD,
   profileTrapTripped,
 } from "../islands/contracts-member-profile";
+import { LeaderboardSyncPending } from "./leaderboard-preference";
 import { SNOWFLAKE, type Verdict } from "./routes-shared";
 import type { ProfileFormValues } from "./presentation";
 import type { MemberView, ProfileStore } from "./store";
@@ -41,10 +44,15 @@ type SaveOutcome =
   | Extract<Outcome, { kind: "badRequest" | "invalid" | "saved" }>
   | { kind: "saveFailed"; error: unknown };
 
+export type ProfilePatchAdmission =
+  | { kind: "guest" | "forbidden" | "unavailable" | "nonOwner" }
+  | { kind: "limited"; retryAfter: number }
+  | { kind: "owner"; id: string };
+
 export async function admitProfilePatch(
   subjectId: string,
   deps: Pick<Deps, "admitMember" | "throttle">,
-) {
+): Promise<ProfilePatchAdmission> {
   const viewer = await deps.admitMember();
   if (viewer.kind !== "member") return viewer;
 
@@ -52,6 +60,24 @@ export async function admitProfilePatch(
   if (verdict.limited) return { kind: "limited", retryAfter: verdict.retryAfter } as const;
   if (!SNOWFLAKE.test(subjectId) || viewer.id !== subjectId) return { kind: "nonOwner" } as const;
   return { kind: "owner", id: viewer.id } as const;
+}
+
+function possiblyCommitted(error: unknown): boolean {
+  if (error instanceof LeaderboardSyncPending) return true;
+  for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+    if (isUnexplainedLoss(error)) return true;
+  }
+  return false;
+}
+
+async function announceProfileChange(): Promise<void> {
+  try {
+    await retireHomeGuestCache();
+  } catch (error) {
+    console.warn("Could not notify live pages of a profile change.", {
+      exception: exceptionClass(error),
+    });
+  }
 }
 
 export async function saveProfilePatch(
@@ -74,11 +100,13 @@ export async function saveProfilePatch(
 
   if (!profileTrapTripped(input, Date.now())) {
     try {
-      // Open pages may name this member in voice. A failed save can still have changed the choice.
-      await store.save(owner, result.attrs).finally(retireHomeGuestCache);
+      await store.save(owner, result.attrs);
     } catch (error) {
+      // A lost database reply or pending Discord receipt can follow a committed choice.
+      if (possiblyCommitted(error)) await announceProfileChange();
       return { kind: "saveFailed", error };
     }
+    await announceProfileChange();
   }
   return { kind: "saved", body: { saved: true, message: PROFILE_COPY.saved } };
 }

@@ -2,10 +2,10 @@
 // route-inventory: GET /join/callback
 // route-inventory: GET /auth/status
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import {
   createMemorySessionStore,

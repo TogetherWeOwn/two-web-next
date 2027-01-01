@@ -1,7 +1,8 @@
+import { renderRsvpButton } from "./event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
-import { RsvpButton } from "../../src/events/rsvp-button";
+
 import type { PublicEvent } from "../../src/events/reads";
 
 const binder = readFileSync(
@@ -158,15 +159,13 @@ const event: PublicEvent = {
 
 export function expiredRsvpBrowser(answer: "going" | null) {
   const page = parse(
-    String(
-      RsvpButton({
-        e: event,
-        member: true,
-        answer: answer ? { status: answer, syncedToDiscordAt: null } : null,
-        returnTo: `/e/${KEY}?attendees=2`,
-        now: new Date("2029-01-01"),
-      }),
-    ),
+    renderRsvpButton({
+      e: event,
+      member: true,
+      answer: answer ? { status: answer, syncedToDiscordAt: null } : null,
+      returnTo: `/e/${KEY}?attendees=2`,
+      now: new Date("2029-01-01"),
+    }),
   );
   const root = page.querySelector('[data-island="rsvp-button"]')!;
   const requests: { url: string; init: RequestInit; resolve(response: Response): void }[] = [];

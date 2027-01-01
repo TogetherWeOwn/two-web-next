@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { ownerGamesFor } from "../src/games/owner-games";
@@ -35,7 +37,7 @@ function lists(wishlist: string[], alerts: Record<string, Alert> = {}, unpriced:
   return {
     wishlist: wishlist.map(game),
     ignored: [game("ccc")],
-    owned: [],
+    owned: { complete: true as const, games: [] },
     hidden: [],
     alerts,
     unpriced,
@@ -166,6 +168,80 @@ describe("ownerGamesFor", () => {
     expect(await version({ a: { ...alert, belowCents: 1500 } })).not.toBe(shown);
     expect(await version({ a: { ...alert, email: false } })).not.toBe(shown);
   });
+
+  async function version(status: string, member = "1") {
+    emailStatus.mockResolvedValueOnce(status);
+    return (await ownerGamesFor(flags as unknown as Env, member, url))?.version;
+  }
+
+  it("changes the profile version when the alert email address is confirmed or removed elsewhere", async () => {
+    const pending = await version("pending");
+    expect(await version("pending")).toBe(pending);
+    const confirmed = await version("confirmed");
+    expect(confirmed).not.toBe(pending);
+    expect(await version("off")).not.toBe(confirmed);
+  });
+
+  it.each([
+    ["bio", "draft", "confirmed", "off"],
+    ["alert", "19.95", "pending", "confirmed"],
+  ] as const)(
+    "keeps an unfinished %s usable across email changes until the next clean focus",
+    async (field, draft, from, to) => {
+      const input = () => ({ value: "", defaultValue: "" });
+      const alert = input();
+      const elements = { bio: input(), games_text: input(), timezone: input() };
+      const form = Object.assign(new EventTarget(), { elements });
+      const profile = {
+        hidden: true,
+        dataset: { profileVersion: await version(from) },
+        querySelectorAll: (selector: string) => (selector === '[name="alert"]' ? [alert] : []),
+      };
+      const root = {
+        closest: () => profile,
+        getAttribute: () => null,
+        querySelector: (selector: string) => (selector === "form" ? form : null),
+      };
+      const window = new EventTarget();
+      const document = Object.assign(new EventTarget(), {
+        querySelector: (selector: string) =>
+          selector === '[data-island="member-profile"]' ? root : null,
+      });
+      const reload = vi.fn();
+      const fetch = vi.fn();
+      runInNewContext(readFileSync("assets/islands/member-profile.js", "utf8"), {
+        document,
+        window,
+        location: { reload },
+        fetch,
+        AbortController,
+      });
+      async function focus(status: string, member = "1") {
+        const current = await version(status, member);
+        fetch.mockResolvedValueOnce(
+          new Response(null, { headers: { "x-two-profile-version": current! } }),
+        );
+        window.dispatchEvent(new Event("focus"));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      await focus(from);
+      expect(profile.hidden).toBe(false);
+      const edited = field === "bio" ? elements.bio : alert;
+      edited.value = draft;
+      await focus(to);
+      await focus(to);
+      expect(reload).not.toHaveBeenCalled();
+      expect(profile.hidden).toBe(false);
+      expect(edited.value).toBe(draft);
+      edited.value = edited.defaultValue;
+      await focus(to);
+      expect(reload).toHaveBeenCalledOnce();
+      edited.value = draft;
+      await focus(to, "2");
+      expect(profile.hidden).toBe(true);
+      expect(reload).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("only offers enrollment with email configured and keeps withdrawal available without it", async () => {
     const disabled = { ...flags, ACCOUNT_PRICE_ALERTS_ENABLED: "true" } as Env;

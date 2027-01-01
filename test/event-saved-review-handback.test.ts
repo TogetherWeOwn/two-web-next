@@ -1,16 +1,13 @@
 // route-inventory: GET /e/:key
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { savedEventReview } from "../src/admin/event-saved-review";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import type { ArchiveContext } from "../src/events/attendee-paths";
 import { archiveEventHref } from "../src/events/attendee-paths";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
-import { EventPage } from "../src/events/pages-detail";
+import { renderEventDetail } from "./helpers/event-pages";
 import { ATTENDEE_PAGE_SIZE, type EventAttendee, type PublicEvent } from "../src/events/reads";
 import type { KitRequestSession } from "../src/kit-session";
-import { eventJsonLd } from "../src/seo-json-ld";
 import { renderEventLeaves, renderEventReview } from "./helpers/event-leaves";
 
 const APP_URL = "https://next.example.test";
@@ -229,52 +226,6 @@ describe("archiveEventHref review marker", () => {
   );
 });
 
-describe("Hono EventPage review refresh link", () => {
-  const e = { ...event, status: "draft" };
-  const base = {
-    e,
-    neighbors: { previous: null, next: null },
-    related: [],
-    appUrl: APP_URL,
-    jsonLd: eventJsonLd(e, APP_URL),
-    member: true,
-    attendees: [attendee(0)],
-    attendeesPaging: { page: 2, prevHref: archiveEventHref(KEY, ARCHIVE, 1, true), nextHref: null },
-    archive: ARCHIVE,
-    review: savedEventReview(e, now),
-  };
-  const mod = { id: "mod", username: "Mod", avatar: null, member: true, moderator: true };
-  const member = { ...mod, id: "member", moderator: false };
-
-  it("carries the review marker only for an admitted moderator review", () => {
-    const html = String(jsx(EventPage, { ...base, session: mod }));
-    expect(html).toContain('data-testid="event-review"');
-    expect(parts(rosterLinks(html).refresh)).toEqual(
-      expected(`/e/${KEY}`, { attendees: "2", ...archiveQuery, review: "1" }),
-    );
-    expect(html).not.toContain("data-rsvp-form");
-  });
-
-  it("drops the marker when the session is not a moderator, even if review is passed", () => {
-    const html = String(jsx(EventPage, { ...base, session: member }));
-    expect(html).not.toContain('data-testid="event-review"');
-    expect(rosterLinks(html).refresh).toBe(archiveEventHref(KEY, ARCHIVE, 2));
-  });
-
-  it("keeps the ordinary refresh byte-identical without review", () => {
-    const html = String(
-      jsx(EventPage, {
-        ...base,
-        session: mod,
-        review: undefined,
-        attendeesPaging: { page: 2, prevHref: archiveEventHref(KEY, ARCHIVE, 1), nextHref: null },
-      }),
-    );
-    expect(rosterLinks(html).refresh).toBe(archiveEventHref(KEY, ARCHIVE, 2));
-    expect(html).not.toContain("review=1");
-  });
-});
-
 describe("Kit review attendee navigation", () => {
   const reviewLinks = {
     1: {
@@ -490,23 +441,13 @@ describe("Kit review read selection", () => {
 });
 
 describe("cancelled review guidance", () => {
-  it("keeps status guidance without the false listing claim on Kit and Hono", async () => {
+  it("keeps status guidance without the false listing claim", async () => {
     const cancelled = { ...event, status: "cancelled" };
     const { model } = await resolveOk("?review=1", store({}, cancelled));
     expect(renderEventReview(model.review!, "banner")).toContain("This event is cancelled.");
     expect(renderEventReview(model.review!, "banner")).not.toContain("listings");
     expect(renderEventReview(model.review!, "banner")).not.toContain("Members don't see it");
-    const html = String(
-      jsx(EventPage, {
-        e: cancelled,
-        neighbors: { previous: null, next: null },
-        related: [],
-        appUrl: APP_URL,
-        jsonLd: eventJsonLd(cancelled, APP_URL),
-        session: { id: "mod", username: "Mod", avatar: null, member: true, moderator: true },
-        review: savedEventReview(cancelled, now),
-      }),
-    );
+    const html = renderEventDetail(model);
     expect(html).toContain("This event is cancelled.");
     expect(html).not.toContain("see it in listings");
     expect(html).toContain('data-testid="event-cancelled"');

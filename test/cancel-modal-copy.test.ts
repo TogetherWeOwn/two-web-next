@@ -1,10 +1,15 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEventPage, renderRsvpButton } from "./helpers/event-pages";
+import { renderAdminPage, renderEvents } from "./helpers/admin-pages";
+import { eventGoneModel } from "../src/kit-event-states";
+import { inject } from "vitest";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+const { renderEventGone } = await import(/* @vite-ignore */ inject("sitePages"));
 import { describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
-import { EventFormPage, EventsPage } from "../src/admin/pages";
+
 import type { EventListRow, EventRow } from "../src/admin/store";
 import { ValidationError, isMirrored, nextStatus } from "../src/admin/validation";
-import { EventGonePage, EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import {
   EVENT_CANCELLED_TESTID,
@@ -104,29 +109,45 @@ function publicEvent(over: Partial<PublicEvent> = {}): PublicEvent {
   };
 }
 
-function listHtml(status: EventListRow["status"]): string {
+async function listHtml(status: EventListRow["status"]) {
   const key = `cancel-${status}`;
-  return String(jsx(EventsPage, { rows: [listRow(status, key)], query: QUERY, hasNext: false }));
+  return renderEvents([listRow(status, key)], QUERY);
 }
 
 function editHtml(status: EventRow["status"]): string {
-  return String(jsx(EventFormPage, { mode: "edit", row: editRow(status), values: {}, errors: {} }));
+  return renderAdminPage({
+    kind: "admin-event-edit",
+    row: editRow(status),
+    values: {},
+    errors: {},
+  });
 }
 
-function eventHtml(over: Partial<PublicEvent> = {}): string {
-  return String(
-    jsx(EventPage, {
+async function eventHtml(over: Partial<PublicEvent> = {}) {
+  if (over.status === "cancelled") return goneHtml(over);
+  return withoutSvelteMarkers(
+    await renderEventPage({
       e: publicEvent(over),
       neighbors: { previous: null, next: null },
       related: [],
       appUrl: APP_URL,
-      jsonLd: "{}",
+      session: {
+        id: "100000000000000042",
+        moderator: true,
+        member: true,
+        username: "Fixture",
+        avatar: null,
+      },
     }),
   );
 }
 
-function goneHtml(): string {
-  return String(jsx(EventGonePage, { e: publicEvent({ status: "cancelled" }), jsonLd: "{}" }));
+function goneHtml(over: Partial<PublicEvent> = {}): string {
+  return String(
+    withoutSvelteMarkers(
+      renderEventGone(eventGoneModel(publicEvent({ status: "cancelled", ...over }), [], APP_URL)),
+    ),
+  );
 }
 
 describe("cancel action copy (no confirmation dialog)", () => {
@@ -141,14 +162,14 @@ describe("cancel action copy (no confirmation dialog)", () => {
     expect(rsvpClosedCopy("past")).toBe("This one has been and gone");
   });
 
-  it("offers Cancel on the list only for drafts and published events", () => {
+  it("offers Cancel on the list only for drafts and published events", async () => {
     for (const status of ["draft", "published"] as const) {
-      const html = listHtml(status);
+      const html = await listHtml(status);
       expect(html).toContain(`action="/admin/events/cancel-${status}/cancel"`);
       expect(html).toContain(">Cancel</button>");
     }
     for (const status of ["cancelled", "past"] as const) {
-      const html = listHtml(status);
+      const html = await listHtml(status);
       expect(html).not.toContain(`action="/admin/events/cancel-${status}/cancel"`);
       expect(html).not.toContain(">Cancel</button>");
       expect(html).not.toContain(">Cancel event</button>");
@@ -171,15 +192,15 @@ describe("cancel action copy (no confirmation dialog)", () => {
 
   it("keeps the editor Cancel leave-link distinct from the Cancel event action", () => {
     const html = editHtml("published");
-    expect(html).toContain('<a href="/admin/events">Cancel</a>');
+    expect(html).toContain('<a class="editor-action quiet" href="/admin/events">Cancel</a>');
     expect(html).toContain(
       'data-testid="cancel-event" aria-label="Cancel event cancel-published">Cancel event',
     );
   });
 
-  it("submits cancellations immediately: POST forms, no dialog wiring", () => {
+  it("submits cancellations immediately: POST forms, no dialog wiring", async () => {
     for (const status of ["draft", "published", "cancelled", "past"] as const) {
-      const html = listHtml(status) + editHtml(status);
+      const html = (await listHtml(status)) + editHtml(status);
       expect(html).not.toContain("<dialog");
       expect(html).not.toContain("data-confirm");
       expect(html).not.toContain("showModal");
@@ -188,7 +209,7 @@ describe("cancel action copy (no confirmation dialog)", () => {
     const html = editHtml("published");
     expect(html).toContain('<form method="post" action="/admin/events/cancel-published/cancel">');
     expect(html).toContain(
-      '<button type="submit" class="link" data-testid="cancel-event" aria-label="Cancel event cancel-published">Cancel event</button>',
+      '<button type="submit" class="link editor-action danger" data-testid="cancel-event" aria-label="Cancel event cancel-published">Cancel event</button>',
     );
   });
 
@@ -201,23 +222,23 @@ describe("cancel action copy (no confirmation dialog)", () => {
 });
 
 describe("cancelled banner copy and past-banner coexistence", () => {
-  it("shows exactly one status banner per stored status", () => {
-    const cancelled = eventHtml({ status: "cancelled" });
+  it("shows exactly one status banner per stored status", async () => {
+    const cancelled = await eventHtml({ status: "cancelled" });
     expect(cancelled).toContain('data-testid="event-cancelled">Cancelled');
     expect(cancelled).not.toContain('data-testid="event-draft"');
     expect(cancelled).not.toContain('data-testid="event-past"');
 
-    const past = eventHtml({ status: "past" });
+    const past = await eventHtml({ status: "past" });
     expect(past).toContain('data-testid="event-past">Past event');
     expect(past).not.toContain('data-testid="event-cancelled"');
 
-    const draft = eventHtml({ status: "draft" });
+    const draft = await eventHtml({ status: "draft" });
     expect(draft).toContain('data-testid="event-draft">Draft');
     expect(draft).not.toContain('data-testid="event-cancelled"');
   });
 
-  it("keeps the Cancelled banner on an ended cancelled event instead of swapping to Past", () => {
-    const html = eventHtml({
+  it("keeps the Cancelled banner on an ended cancelled event instead of swapping to Past", async () => {
+    const html = await eventHtml({
       status: "cancelled",
       startsAt: new Date("2020-01-04T20:00:00Z"),
       endsAt: new Date("2020-01-04T22:00:00Z"),
@@ -226,13 +247,13 @@ describe("cancelled banner copy and past-banner coexistence", () => {
     expect(html).not.toContain('data-testid="event-past"');
   });
 
-  it("does not invent a past banner for an ended-but-still-published row", () => {
-    const html = eventHtml({
+  it("shows a past banner after a published event ends", async () => {
+    const html = await eventHtml({
       status: "published",
       startsAt: new Date("2020-01-04T20:00:00Z"),
       endsAt: new Date("2020-01-04T22:00:00Z"),
     });
-    expect(html).not.toContain('data-testid="event-past"');
+    expect(html).toContain('data-testid="event-past"');
     expect(html).not.toContain('data-testid="event-cancelled"');
   });
 

@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { URL } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EventFormPage } from "../src/admin/pages";
+import { renderAdminPage } from "./helpers/admin-pages";
 import type { EventRow } from "../src/admin/store";
 import { parseHumanEventForm, ValidationError } from "../src/admin/validation";
 import { attr, controlNamed, submittedFields } from "./helpers/kit-edit-controls";
@@ -67,7 +67,9 @@ function form(
   values: Record<string, unknown> = base,
   errors: Record<string, string> = {},
 ): string {
-  return String(EventFormPage({ mode, row, values, errors }));
+  return mode === "new"
+    ? renderAdminPage({ kind: "admin-event-new", values, errors })
+    : renderAdminPage({ kind: "admin-event-edit", row, values, errors });
 }
 const source = readFileSync(
   new URL("../public/islands/admin-event-text-limits.js", import.meta.url),

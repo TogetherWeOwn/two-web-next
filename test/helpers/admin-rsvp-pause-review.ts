@@ -4,12 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { parseEventListQuery } from "../../src/admin/event-list";
 import { resolveKitEventEdit } from "../../src/admin/kit-event-edit";
 import { buildEventListView } from "../../src/admin/kit-events";
 import type { Db } from "../../src/db/index";
-import { EventFormPage, EventsPage } from "../../src/admin/pages";
 import type { EventListRow } from "../../src/admin/store";
 
 export const REVIEW_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -54,52 +52,11 @@ export const savedEvent: EventListRow = {
 };
 export const SURFACES = ["event-list", "event-edit"] as const;
 export type Surface = (typeof SURFACES)[number];
-export type Presentation = "hono" | "kit";
 export const pathFor = (surface: Surface) =>
   surface === "event-list" ? "/admin/events" : `/admin/events/${EVENT_KEY}`;
 export const pauseActionFor = (surface: Surface) => `/admin/events/${EVENT_KEY}/rsvp-pause`;
 export const reopenActionFor = (surface: Surface) => `/admin/events/${EVENT_KEY}/rsvp-reopen`;
 export const resultFor = (surface: Surface) => `/admin/events/${EVENT_KEY}`;
-
-export function renderHonoReview(
-  surface: Surface,
-  opts: {
-    rsvpOpen?: boolean;
-    status?: string;
-    rejectedSave?: boolean;
-    title?: string;
-    endsAt?: Date;
-  } = {},
-) {
-  const {
-    rsvpOpen = true,
-    status = "published",
-    rejectedSave = false,
-    title = SAVED_TARGET,
-  } = opts;
-  const row = { ...savedEvent, status, rsvpOpen, title, endsAt: opts.endsAt ?? savedEvent.endsAt };
-  const values = {
-    title: rejectedSave ? DIRTY_TARGET : title,
-    game: "Chess",
-    description: "Bring a friend.",
-    starts_at: "2030-01-10 20:00",
-    ends_at: "2030-01-10 22:00",
-    timezone: "UTC",
-    location: "Lobby",
-    capacity: "8",
-  };
-  const errors = rejectedSave ? { title: "Fixture rejected Save" } : {};
-  if (surface === "event-list") {
-    return String(
-      jsx(EventsPage, {
-        rows: [row, { ...row, id: 2, eventKey: OTHER_KEY, title: "Other saved event" }],
-        query: parseEventListQuery({}),
-        hasNext: false,
-      }),
-    );
-  }
-  return String(jsx(EventFormPage, { mode: "edit", row, values, errors }));
-}
 
 export async function kitReviewData(
   surface: Surface,

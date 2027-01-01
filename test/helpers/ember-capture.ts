@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {
   createPostgresSessionStore,
@@ -143,7 +143,7 @@ export async function createEmberCapture(input: {
     const joins = await loadJoinsGrid(fixture.db, all);
     assert.equal(joins.total, manifest.aggregates.joins.successfulAttempts);
     assert.equal(joins.eventCount, manifest.aggregates.joins.allTimeEventCount);
-    const leaderboard = await loadMemberRanking(fixture.db, all, null);
+    const leaderboard = await loadMemberRanking(fixture.db, [], all, null);
     assert.deepEqual(
       leaderboard.map(({ userId, count }) => ({ userId, count })),
       manifest.aggregates.leaderboard.allTime,

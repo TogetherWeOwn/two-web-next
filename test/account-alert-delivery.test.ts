@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as delivery from "../src/games/alert-delivery";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
-const { alertMessage, usSteamCents } = delivery;
+const { alertMessage, usSteamQuote } = delivery;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const STOP = "https://togetherweown.com/alerts/stop?t=abc";
 const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11:00:00Z") =>
@@ -47,9 +47,13 @@ describe("price alert matching", () => {
       "7": priced(2 ** 40),
       "8": { ...priced(1499), price: { ...priced(1499).price!, exponent: 0 } } as GdaPrice,
     });
-    expect(await usSteamCents(gda, "1", NOW)).toBe(1499);
-    for (const app of ["2", "3", "4", "5", "6", "7", "8"])
-      expect(await usSteamCents(gda, app, NOW)).toBeNull();
+    expect(await usSteamQuote(gda, "1", NOW)).toEqual({
+      cents: 1499,
+      checkedAt: "2026-12-03T11:00:00.000Z",
+    });
+    expect(await usSteamQuote(gda, "5", NOW)).toEqual({ cents: null, checkedAt: null });
+    for (const app of ["2", "3", "4", "6", "7", "8"])
+      expect(await usSteamQuote(gda, app, NOW)).toBeNull();
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });
 
@@ -90,5 +94,44 @@ describe("price alert matching", () => {
     const fits = 2000 - alertMessage(two, STOP)!.content.length;
     expect(alertMessage(two, over(fits))?.shown).toEqual(two);
     expect(alertMessage(two, over(fits + 1))?.shown).toEqual([fired(1)]);
+  });
+});
+
+describe("a transaction that is lost around the message", () => {
+  const lost = () => Promise.reject(new Error("connection lost"));
+  /** Loses the transaction once the message is out, and then `tries` more statements. */
+  const deliver = async (tries: number, send: () => Promise<delivery.Fired[] | null>) => {
+    vi.useFakeTimers();
+    const rows = [[{ got: true }], [{ ...fired(1), setAt: "2026-12-03T11:00:00Z" }]];
+    const execute = vi.fn(async () => (tries-- > 0 ? lost() : [{ igdb_id: 1 }]));
+    const db = {
+      execute,
+      transaction: async (work: (tx: object) => Promise<unknown>) => {
+        await work({ execute: async () => rows.shift() ?? lost() });
+      },
+    } as unknown as Parameters<typeof delivery.alertDeliveryStore>[0];
+    const checkedAt = new Date(NOW).toISOString();
+    const quote = { igdbId: 1, steamAppId: "10", cents: 1999, checkedAt };
+    const result = delivery
+      .alertDeliveryStore(db)
+      .deliver("1", [quote], send)
+      .catch((error: Error) => error.message);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    return { result: await result, tries: execute.mock.calls.length };
+  };
+
+  it("records the message as soon as the database is back", async () => {
+    expect(await deliver(2, async () => [fired(1)])).toEqual({ result: 1, tries: 3 });
+  });
+
+  it("gives up after a few tries, so a later run may send it again", async () => {
+    const failed = { result: "Price alert store query failed", tries: 4 };
+    expect(await deliver(9, async () => [fired(1)])).toEqual(failed);
+  });
+
+  it("records nothing when no message went out", async () => {
+    const failed = { result: "Price alert store query failed", tries: 0 };
+    expect(await deliver(0, lost)).toEqual(failed);
   });
 });

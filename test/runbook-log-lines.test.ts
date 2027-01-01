@@ -230,12 +230,14 @@ describe("analytics write-degradation warning docs", () => {
     expect(section).toContain("normalized_query");
     expect(section).toContain("normalized_board_key");
     expect(section).toContain("carry no member identity");
-    expect(section).toContain("warning to its `http.request` by ID, not by time window");
     expect(section).toContain(
-      "Kit-served hotzones and members-board lines carry the validated dispatch id",
+      "The Kit calendar, hot zones and members board forward the validated",
     );
-    expect(section).toContain("Kit-served event searches omit `request_id`");
-    expect(section).toContain("correlate those by time window and route");
+    expect(section).toContain(
+      "`request_id`. Use it to join search and board-view write warnings to",
+    );
+    expect(section).toContain("`http.request`");
+    expect(section).toContain("content-gap read line carries no `request_id`");
   });
 
   it("gives a read-only aggregate check on the analytics tables", () => {
@@ -307,6 +309,52 @@ describe("silent read-leg warnings docs", () => {
     expect(section).toContain("Kit-served");
   });
 
+  function expectProfileFields(row: string | undefined, kind: "voice" | "stats") {
+    expect(row).toBeDefined();
+    const columns = row?.split(" | ") ?? [];
+    expect(columns).toHaveLength(7);
+    const fields = columns[5];
+    expect(fields).toContain("`exception`");
+    expect(fields).toContain("`aborted`");
+    if (kind === "voice") {
+      expect(fields).toContain("an optional validated `request_id`; Kit calls omit the ID");
+    } else {
+      expect(fields).toContain(
+        "A validated `request_id` is included when supplied; Kit calls omit it, and missing or invalid IDs are omitted",
+      );
+    }
+  }
+
+  it("rejects profile fields hidden in another column or claiming IDs are always included", () => {
+    const misleading =
+      "| message | `exception` `aborted` validated `request_id` Kit | impact | severity | check | Always includes `request_id` on Kit calls. | escalation |";
+    expect(() => expectProfileFields(misleading, "voice")).toThrow();
+    expect(() => expectProfileFields(misleading, "stats")).toThrow();
+    const wrongSemantics = misleading.replace(
+      "Always includes `request_id` on Kit calls.",
+      "`exception` `aborted` validated `request_id` is always included on Kit calls.",
+    );
+    expect(() => expectProfileFields(wrongSemantics, "voice")).toThrow();
+    expect(() => expectProfileFields(wrongSemantics, "stats")).toThrow();
+  });
+
+  it("documents the seven optional warnings and profile field boundaries in their rows", () => {
+    const section = runbookSection(OPTIONAL_HEADING);
+    expect(section).toContain("Seven `console.warn` lines");
+    const voice = section
+      .split("\n")
+      .find((line) => line.startsWith("| `Member voice seeding unavailable;"));
+    const stats = section
+      .split("\n")
+      .find((line) => line.startsWith("| `Member stats unavailable;"));
+    expectProfileFields(voice, "voice");
+    expectProfileFields(stats, "stats");
+    const widget = section
+      .split("\n")
+      .find((line) => line.startsWith("| `discord widget unavailable;"));
+    expect(widget).toContain("`name` property");
+  });
+
   it("sources emit the three warnings with the documented class-only fields", () => {
     const searchLog = readFileSync("src/events/search-log.ts", "utf8");
     const gapCall = `console.warn("${CONTENT_GAP_READ}"`;
@@ -359,7 +407,7 @@ describe("kit session-store outage warning docs", () => {
     expect(section).toContain("console.warn");
     expect(section).toContain("`exception`");
     expect(section).toContain("validated `request_id`");
-    expect(section).toContain("no Hono");
+    expect(section).toContain("exception class only");
   });
 
   it("states the outage-not-logout contract, the once-per-leg rule, and the silence boundaries", () => {
@@ -566,7 +614,7 @@ describe("refused-write and invite-config warning docs", () => {
   it("sources emit the documented lines with scalar-only fields", () => {
     const cases = [
       {
-        file: "src/profiles/routes-writes.tsx",
+        file: "src/profiles/kit-write.ts",
         warn: "profile.write.malformed_body",
         shed: "profile.write.shed",
       },
@@ -583,7 +631,7 @@ describe("refused-write and invite-config warning docs", () => {
       expect(source).toContain(`shedLine: "${shed}"`);
       expect(source).toContain("exception");
     }
-    expect(readFileSync("src/profiles/routes-writes.tsx", "utf8")).toContain("content_type");
+    expect(readFileSync("src/profiles/kit-write.ts", "utf8")).toContain("content_type");
     expect(readFileSync("src/events/routes-writes.ts", "utf8")).toContain("content_type");
     const budget = readFileSync("src/log-budget.ts", "utf8");
     expect(budget).toContain("console.warn");
@@ -683,7 +731,7 @@ describe("kit session-bridge and auth-status probe runbook row cites", () => {
                 reads: { resource: "runbook", action: "view", route: "runbook.warn" },
               },
             ],
-            honoFetch: vi.fn(async () => new Response("hono")),
+            resolveUnmatched: vi.fn(async () => new Response("unmatched")),
             resolve: vi.fn(
               async () => new Response("kit", { headers: { "content-type": "text/html" } }),
             ),

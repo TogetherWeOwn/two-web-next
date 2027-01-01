@@ -1,21 +1,15 @@
-import { Hono, type Context } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { requestContext } from "../src/http/context";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import { fetchKitAffiliatePrograms } from "../src/admin/kit-affiliate-programs";
-import rawApp from "../src/index";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import type { Env } from "../src/env";
-import {
-  BODY_LIMIT_BYTES,
-  bodyLimitClass,
-  requestBodyLimit,
-  type BodyClass,
-} from "../src/body-limit";
+import { BODY_LIMIT_BYTES, requestBodyLimit } from "../src/body-limit";
+import { sharedWriteCaps } from "./helpers/write-caps";
 import {
   AUTH_THROTTLE_PER_MINUTE,
   WRITE_THROTTLE_PER_MINUTE,
-  isThrottleMiddleware,
   type EnvWithThrottle,
 } from "../src/throttle";
 import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
@@ -25,55 +19,10 @@ const ERROR = {
   reason: "payload_too_large",
   message: "Reduce the size of your request and try again.",
 };
-const mutating = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const sharedRoutes = [
-  ...new Set(
-    rawApp.routes
-      .filter((r) => mutating.has(r.method) && isThrottleMiddleware(r.handler))
-      .map((r) => `${r.method} ${r.path}`),
-  ),
-];
-
-const CAP_FIRST_ROUTES = new Set([
-  "POST /events",
-  "PATCH /events/:key",
-  "POST /events/:key/publish",
-  "POST /events/:key/cancel",
-  "POST /events/:key/duplicate",
-  "POST /events/:key/rsvp-pause",
-  "POST /events/:key/rsvp-reopen",
-  "POST /admin/events",
-  "POST /admin/events/:key",
-  "POST /admin/events/:key/publish",
-  "POST /admin/events/:key/cancel",
-  "POST /admin/events/:key/duplicate",
-  "POST /admin/events/:key/rsvp-pause",
-  "POST /admin/events/:key/rsvp-reopen",
-  "PATCH /admin/affiliate-programs/:store",
-  "POST /admin/queue/failed/:id/redispatch",
-  "POST /__probe/alert",
-  "POST /__probe/voice-move",
-]);
-
-const FEATURED_WRITE_CAP_FIRST = new Set([
-  "POST /admin/featured",
-  "POST /admin/featured/:id",
-  "POST /admin/featured/:id/delete",
-  "POST /admin/featured/:id/unpublish",
-]);
-
-const AUTH_CAP_FIRST = new Set([
-  "POST /logout",
-  "POST /logout/everywhere",
-  "POST /auth/qa/:identity",
-]);
-
+const sharedRoutes = Object.keys(sharedWriteCaps);
 function routeInfo(key: string) {
   const [method, pattern] = key.split(" ");
-  const kind = rawApp.routes
-    .filter((r) => `${r.method} ${r.path}` === key)
-    .map((r) => bodyLimitClass(r.handler))
-    .find(Boolean) as BodyClass;
+  const kind = sharedWriteCaps[key]!;
   const path = pattern!
     .replace(":identity", "qa-member")
     .replace(":key", "test-event")
@@ -154,7 +103,29 @@ function upload(
   return { request, pull };
 }
 
-describe("shared throttles admit before buffering", () => {
+describe("body limits run before shared throttles", () => {
+  it("rejects oversized MCP requests before accessing the shared read budget", async () => {
+    const { sql } = throttleFixture(999);
+    const { env } = await sessionEnv(sql as unknown as Sql);
+    const send = (size: number) =>
+      app.request(
+        "/mcp",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: " ".repeat(size),
+        },
+        env,
+      );
+    const overflow = await send(BODY_LIMIT_BYTES.mcp + 1);
+    expect(overflow.status).toBe(413);
+    expect(sql).not.toHaveBeenCalled();
+    const admitted = await send(BODY_LIMIT_BYTES.mcp);
+    expect(admitted.status).toBe(429);
+    expect(admitted.headers.get("retry-after")).toBe("30");
+    expect(sql).toHaveBeenCalled();
+  });
+
   it("applies the same action cap before Kit affiliate PATCH throttling", async () => {
     const { sql } = throttleFixture(WRITE_THROTTLE_PER_MINUTE);
     const { env, cookie } = await sessionEnv(sql as unknown as Sql);
@@ -166,10 +137,8 @@ describe("shared throttles admit before buffering", () => {
     expect((await fetchKitAffiliatePrograms(valid, env, "fixture")).status).toBe(429);
   });
 
-  it.each(sharedRoutes)("%s rejects exhausted buckets without pulling any upload", async (key) => {
+  it.each(sharedRoutes)("%s checks the cap even with an exhausted bucket", async (key) => {
     const { method, path, max, budget, jsonBody } = routeInfo(key);
-    const capFirst =
-      CAP_FIRST_ROUTES.has(key) || FEATURED_WRITE_CAP_FIRST.has(key) || AUTH_CAP_FIRST.has(key);
     const { sql, count } = throttleFixture(budget);
     const { env, cookie } = await sessionEnv(sql as unknown as Sql);
     const admitted = await app.request(
@@ -192,38 +161,27 @@ describe("shared throttles admit before buffering", () => {
     for (const advertised of [false, true]) {
       const { request, pull } = upload(path, method, cookie, max, advertised);
       const response = await app.request(request, undefined, env);
-      if (capFirst) {
-        expect(response.status).toBe(413);
-        expect(await response.json()).toMatchObject(ERROR);
-        if (advertised) expect(pull).not.toHaveBeenCalled();
-        else expect(pull.mock.calls.length).toBeLessThanOrEqual(max / 1024 + 2);
-      } else {
-        expect(response.status).toBe(429);
-        expect(await response.json()).toMatchObject({ reason: "rate_limited", retry_after: 30 });
-        expect(pull).not.toHaveBeenCalled();
-      }
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject(ERROR);
+      if (advertised) expect(pull).not.toHaveBeenCalled();
+      else expect(pull.mock.calls.length).toBeLessThanOrEqual(max / 1024 + 2);
       await request.body?.cancel().catch(() => {});
     }
-    if (capFirst) {
-      expect(sql).toHaveBeenCalledTimes(2);
-    } else {
-      expect(sql).toHaveBeenCalledTimes(6);
-    }
+    expect(sql).toHaveBeenCalledTimes(2);
     expect(count()).toBe(budget);
   });
 
-  it.each(sharedRoutes)("%s counts advertised and chunked oversized attempts", async (key) => {
-    const { method, path, max, budget } = routeInfo(key);
-    const capFirst =
-      CAP_FIRST_ROUTES.has(key) || FEATURED_WRITE_CAP_FIRST.has(key) || AUTH_CAP_FIRST.has(key);
-    for (const advertised of [false, true]) {
-      const { sql, count } = throttleFixture(budget - 1);
-      const { env, cookie } = await sessionEnv(sql as unknown as Sql);
-      const first = upload(path, method, cookie, max, advertised);
-      const response = await app.request(first.request, undefined, env);
-      expect(response.status).toBe(413);
-      expect(await response.json()).toMatchObject(ERROR);
-      if (capFirst) {
+  it.each(sharedRoutes)(
+    "%s refuses advertised and chunked overflow without spending a hit",
+    async (key) => {
+      const { method, path, max, budget } = routeInfo(key);
+      for (const advertised of [false, true]) {
+        const { sql, count } = throttleFixture(budget - 1);
+        const { env, cookie } = await sessionEnv(sql as unknown as Sql);
+        const first = upload(path, method, cookie, max, advertised);
+        const response = await app.request(first.request, undefined, env);
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject(ERROR);
         expect(count()).toBe(budget - 1);
         expect(sql).not.toHaveBeenCalled();
         if (advertised) expect(first.pull).not.toHaveBeenCalled();
@@ -237,18 +195,9 @@ describe("shared throttles admit before buffering", () => {
         expect(sql).not.toHaveBeenCalled();
         await first.request.body?.cancel().catch(() => {});
         await second.request.body?.cancel().catch(() => {});
-        continue;
       }
-      expect(count()).toBe(budget);
-      expect(sql).toHaveBeenCalledTimes(3);
-      if (advertised) expect(first.pull).not.toHaveBeenCalled();
-      else expect(first.pull.mock.calls.length).toBeLessThanOrEqual(max / 1024 + 2);
-      const second = upload(path, method, cookie, max, false);
-      expect((await app.request(second.request, undefined, env)).status).toBe(429);
-      expect(second.pull).not.toHaveBeenCalled();
-      await second.request.body?.cancel().catch(() => {});
-    }
-  });
+    },
+  );
 });
 
 describe("global gates reject before admission or buffering", () => {
@@ -373,17 +322,15 @@ describe("qa seam authentication rejects before admission or buffering", () => {
 
 describe("bounded-reader error scope", () => {
   it("does not translate downstream exceptions into upload errors", async () => {
-    const fixture = new Hono<{ Bindings: Env }>();
-    const error = new Error("fixture downstream failure");
-    const onError = vi.fn((_error: Error, c: Context) => c.text("Internal Server Error", 500));
-    fixture.onError(onError);
-    fixture.post("/x", requestBodyLimit("json"), async (c) => {
-      expect(await c.req.text()).toBe("{}");
-      throw error;
+    const c = requestContext(new Request("https://two.test/x", { method: "POST", body: "{}" }), {
+      env: {} as Env,
     });
-    const response = await fixture.request("/x", { method: "POST", body: "{}" });
-    expect(response.status).toBe(500);
-    expect(onError).toHaveBeenCalledOnce();
-    expect(onError.mock.calls[0]![0]).toBe(error);
+    const error = new Error("fixture downstream failure");
+    await expect(
+      requestBodyLimit("json")(c, async () => {
+        expect(await c.req.raw.text()).toBe("{}");
+        throw error;
+      }),
+    ).rejects.toBe(error);
   });
 });

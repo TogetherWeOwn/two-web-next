@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
+import { htmlText } from "./helpers/html-text";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
 import { knownRoster } from "./helpers/known-roster";
@@ -192,9 +193,8 @@ describe("login callback with no usable bot token (fail closed to invite fallbac
         );
         expect(landing.status).toBe(200);
         const html = await landing.text();
-        expect(html).toContain("couldn&#39;t add you to the Discord automatically");
-        expect(html).toContain("Join with an invite link instead");
-        expect(html).toMatch(/href="\/join">Join with an invite link instead/);
+        expect(htmlText(html)).toContain("couldn't add you to the Discord automatically");
+        expect(html).toMatch(/href="\/join">Join with an invite link instead<\/a>/);
         expect(html).not.toContain(BOT_TOKEN_SENTINEL);
         expect(html).not.toContain(ACCESS_TOKEN_SENTINEL);
         expect(html).not.toContain("DISCORD_BOT_TOKEN");

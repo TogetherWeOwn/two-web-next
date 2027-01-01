@@ -1,12 +1,10 @@
 import type { Db } from "../../src/db/index";
 import type { Env } from "../../src/env";
 import { resolveKitEventDetail } from "../../src/events/kit-detail";
-import { EventPage } from "../../src/events/pages-detail";
 import type { EventNeighbors, EventSeriesContext, PublicEvent } from "../../src/events/reads";
 import { renderSeriesDetail } from "./event-series-context-render";
 
 export const adjacentKey = (id: number) => String(id).padStart(26, "0");
-export type DetailTwin = "Hono" | "Kit";
 export function adjacentEvent(id = 20, over: Partial<PublicEvent> = {}): PublicEvent {
   const startsAt = new Date("2030-06-14T19:00:00Z");
   return {
@@ -62,7 +60,6 @@ export const previewNeighbors: EventNeighbors = {
 };
 
 export async function renderAdjacentDetail(
-  twin: DetailTwin,
   options: {
     event?: PublicEvent;
     neighbors?: EventNeighbors;
@@ -73,11 +70,6 @@ export async function renderAdjacentDetail(
   const neighbors = options.neighbors ?? previewNeighbors;
   const series = options.series === undefined ? { hosts: ["Riley"], ...neighbors } : options.series;
   const appUrl = "https://adjacent.example.test";
-  if (twin === "Hono") {
-    return String(
-      await EventPage({ e: event, neighbors, series, related: [], appUrl, jsonLd: "{}" }),
-    );
-  }
   const outcome = await resolveKitEventDetail({
     key: event.eventKey,
     search: "",

@@ -4,6 +4,7 @@
 - Recorded: 2026-11-06
 - Amended: 2026-12-24. The owner replaced every calendar wait with evidence
   from production, and asked for the Hono pages to be removed.
+- Updated 2026-12-25 after the page cutover and the production census.
 - Deciders: the project owner (direction); the Engineering Lead (record and
   technical boundaries)
 
@@ -75,8 +76,25 @@ Every answer in the table is Svelte markup: the 400, 409 and 422 answers of a
 form, the operator page at `/admin/ops-overrides`, and the page fragments that
 carry `x-two-island`.
 
-`src/worker.ts`, its JSX pages and `src/site-page-hono.tsx` serve local
-development and tests only. No deployment uses them.
+Local Wrangler uses the built SvelteKit adapter in [src/worker.ts](../../src/worker.ts).
+It retains the local queue and scheduled handlers. There is no JSX page
+renderer or local page switch. The remaining endpoint handlers can request
+a Svelte response from the same internal route as the deployed Worker.
+
+### Cutover evidence
+
+[Deployment 51690289600](https://github.com/TogetherWeOwn/two-web-next/actions/runs/51690289600)
+finished at 00:04 UTC on 2026-12-25. The production version endpoint reported
+`7d3ba9a5c573aa0f15043f67b7db3afe8be0f571`. Of 213 responses, 106 contained
+Svelte markup, 22 were bodyless with a Kit marker, and 81 were non-HTML.
+Three HEAD 404s lacked a marker. Their GETs returned Svelte. The malformed
+path `/%E0%A4%A` returned Cloudflare's own 400 before reaching the site.
+
+On disposable databases, the built Worker before and after deletion agreed
+on all 213 statuses and redirects. Unknown hot-zone responses gained a Kit
+marker. A further 185 requests covered member, moderator, nonmember and guest
+access, form refusals, HEAD and fragments. The two builds agreed on status,
+response type, cookie names, audit routes and redirect destinations.
 
 ## Pages that handlers return
 
@@ -89,9 +107,8 @@ same document, styles and layout as any other. A visitor who requests
 
 ## Non-page contracts
 
-Each family has a SvelteKit endpoint and a `KIT_ROUTE_*` flag. The live value
-belongs to the production Worker, not to this repository. With the flag off,
-Hono answers. [Configuration](../config.md) describes each flag.
+The [server hook](../../web/src/hooks.server.ts) owns dispatch. The endpoint contracts below
+apply without route switches. Product flags and access checks still apply.
 
 | Family | Routes | Methods |
 | --- | --- | --- |
@@ -100,26 +117,38 @@ Hono answers. [Configuration](../config.md) describes each flag.
 | RSVP | `/events/:key/rsvp`, `/e/:key/rsvp` | PUT, DELETE; POST for `/e/:key/rsvp` |
 | Profile writes | `/members/:user` | PATCH, POST |
 | Admin forms | `/admin/events*`, `/admin/featured*` | POST |
+| Affiliate programs | `/admin/affiliate-programs`, `/admin/affiliate-programs/:store` | GET on the collection, PATCH on a store |
 | Admin operations | `/admin/ops-overrides`, `/admin/queue/source-evidence/:id`, `/admin/queue/failed/:id/{preview,redispatch}` | GET; POST for redispatch |
 | Redirects | `/login`, `/discord`, `/community`, `/admin/events/create`, `/admin/events/:key/edit`, `/admin/featured-contents*` | GET |
 | Event JSON and feeds | `/events.json`, `/events/:key`, `/events.rss`, `/events.ics`, `/events/:file.ics` | GET |
 | Public API | `/api/public/*`, `/openapi.json` | GET |
 | Text for machines | `/llms.txt`, `/*.md`, `/e/:file.md` | GET |
 | MCP and agents | `/mcp`, `/api/agent-events` | POST; OPTIONS for `/mcp` |
-| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
+| Operations and SEO | `/up`, `/version`, `/csp-reports`, `/__probe/*`, `/robots.txt`, `/sitemap.xml`, `/sitemap_index.xml`, `/.well-known/security.txt` | GET; POST for `/csp-reports` and `/__probe/*` |
 
-Admin forms, admin redirects, `/up`, `/version` and `/csp-reports` no longer
-have a flag. SvelteKit always owns them.
+### Endpoint rollback
+
+Sign-in, Join, session status, sign-out, feeds, writes and operator endpoints
+use Kit, including encoded aliases and refusals. MCP still checks the original
+URL and requires a literal `/mcp`. Staging controls such as queue redispatch
+and QA login retain their independent access and environment checks.
+
+Retire the route switches only after #3730, #3731 and #3733 are live and
+checked. Record the serving production Worker Version ID and verify that it
+can be restored. Keep that version available through the removal of the
+fallback and the dependency. Follow [Worker rollback](../runbook.md#worker-rollback)
+for both immediate recovery and a source revert.
 
 ## Consequences
 
 - New page work goes into `web/` only.
-- Hono stays a runtime dependency until the non-page contracts have moved. The
-  catch-all `web/src/routes/[...path]/+server.ts` is the fallback for them.
-- A flag can no longer send a page back to Hono. The rollback for a page is
-  the previous Worker version.
-- The Hono-only gates (`npm run a11y`, `npm run lighthouse`, the visual specs)
-  say nothing about a SvelteKit page.
+- Kit handles every page, endpoint, refusal and unmatched request. The
+  old app, middleware, catch-all, route switches and Hono dependency have been
+  removed. The root and web package files and source imports are checked by
+  `node ci/check-no-hono.mjs` as part of `make lint`.
+- A page or endpoint rollback restores the recorded known-good Worker version.
+- Local accessibility and Lighthouse fixtures exercise Kit with isolated
+  data. The renderer census distinguishes HTML bodies from HEAD metadata.
 
 ## Checks for each slice
 

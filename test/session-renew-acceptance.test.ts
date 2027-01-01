@@ -1,11 +1,7 @@
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminGuard, type AccessDecl, type Actor } from "../src/admin/guard";
 import type { Env } from "../src/env";
-import { bufferedMemberHtml } from "../src/member-reads";
-import { memberGate } from "../src/profiles/routes-gate";
-import type { ProfileApp } from "../src/profiles/routes-shared";
+import { memberApp, moderatorApp } from "./helpers/protected-session";
 import {
   createMemorySessionStore,
   createPostgresSessionStore,
@@ -239,28 +235,6 @@ describe("postgres SessionStore.renew (recording SQL double)", () => {
   });
 });
 
-function memberApp(store: SessionStore) {
-  const app: ProfileApp = new Hono();
-  app.use("/*", memberGate({ sessionStore: store }));
-  app.get("/profile", (c) => c.html(`<p>${c.get("viewer").id}</p>`));
-  app.post("/profile", (c) => c.text(`posted ${c.get("viewer").id}`));
-  return app;
-}
-
-function moderatorApp(store: SessionStore) {
-  const app = new Hono<{
-    Bindings: Env;
-    Variables: { adminActor: Actor; access: AccessDecl };
-  }>();
-  app.use("/*", adminGuard({ sessionStore: store }));
-  app.get("/admin", (c) => {
-    c.set("access", { resource: "events", action: "view", route: "test.session-renew" });
-    return bufferedMemberHtml(c, `<p>${c.get("adminActor").id}</p>`);
-  });
-  app.post("/admin", (c) => c.text(`posted ${c.get("adminActor").id}`));
-  return app;
-}
-
 async function sessionFor(store: SessionStore, viewer: DbSessionRow) {
   const token = newSessionToken();
   const tokenHash = await hashToken(token);
@@ -289,14 +263,14 @@ function storeWithRotate(rotate: Rotate) {
 
 const gates = [
   {
-    name: "memberGate",
+    name: "member",
     viewer: MEMBER,
     refused: { ...MEMBER, member: false },
     path: "/profile",
     app: memberApp,
   },
   {
-    name: "adminGuard",
+    name: "moderator",
     viewer: MODERATOR,
     refused: { ...MODERATOR, moderator: false },
     path: "/admin",

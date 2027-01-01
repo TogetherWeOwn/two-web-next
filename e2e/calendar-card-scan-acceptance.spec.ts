@@ -8,13 +8,13 @@ import {
   FULL_DESCRIPTION,
   scanEvent,
 } from "../test/calendar-card-scan.fixtures";
-import { renderCalendar, type CalendarTwin } from "../test/helpers/calendar-multiday-acceptance";
+import { renderCalendar } from "../test/helpers/calendar-multiday-acceptance";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const origin = "https://calendar.example.test";
 const nextKey = "01ARZ3NDEKTSV4RRFFQ69G5FAA";
 
-async function mount(context: BrowserContext, twin: CalendarTwin, description = FULL_DESCRIPTION) {
+async function mount(context: BrowserContext, description = FULL_DESCRIPTION) {
   const documents: string[] = [];
   const fragments: string[] = [];
   const row = scanEvent({ description });
@@ -53,7 +53,7 @@ async function mount(context: BrowserContext, twin: CalendarTwin, description = 
     else documents.push(destination);
     return route.fulfill({
       contentType: "text/html; charset=UTF-8",
-      body: await renderCalendar(twin, [row, next], {
+      body: await renderCalendar([row, next], {
         month: url.searchParams.get("month") ?? "2030-06",
         view: url.searchParams.get("view") === "calendar" ? "calendar" : "list",
         loginReturnTo: destination,
@@ -97,10 +97,10 @@ async function assertDisclosure(
   const closedTree = await card.ariaSnapshot();
   expect(closedTree).not.toContain("SCAN-END");
   expect((closedTree.match(/SCAN-BEGIN/g) ?? []).length).toBeLessThanOrEqual(1);
-  expect(await details.locator("h3, time, .schedule-actions").count()).toBe(0);
+  expect(await details.locator("h3, h4, time, .schedule-actions").count()).toBe(0);
   expect(await details.innerText()).not.toContain("Community lounge");
 
-  await card.locator("h3 a").focus();
+  await card.getByRole("heading").getByRole("link").focus();
   let reached = false;
   for (let tab = 0; tab < 10; tab++) {
     await page.keyboard.press("Tab");
@@ -124,117 +124,115 @@ async function assertDisclosure(
   expect((await nextCard.boundingBox())!.y).toBeCloseTo(closedTop, 0);
 }
 
-for (const twin of ["Hono", "Kit"] as const) {
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`${twin} ${viewport.width}: no-JS keyboard disclosure keeps the next event scannable`, async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        javaScriptEnabled: false,
-        viewport,
-        timezoneId: "Pacific/Auckland",
-        serviceWorkers: "block",
-      });
-      try {
-        const requests = await mount(context, twin);
-        const page = await context.newPage();
-        await page.goto(`${origin}/events?view=list&month=2030-06`);
-        const card = page.locator(`#event-${EVENT_KEY}`);
-        await expect(card).toBeVisible();
-        await capture(page, `${twin}-${viewport.width}-native-before-toggle`);
-        await assertDisclosure(page, card, FULL_DESCRIPTION, `${twin}-${viewport.width}-native`);
-        await capture(page, `${twin}-${viewport.width}-native-collapsed`);
-        expect(requests.documents).toHaveLength(1);
-        expect(requests.fragments).toHaveLength(0);
-        expect(await card.getByTestId("event-going-count").innerText()).toBe("3 of 8 going");
-        await expect(card.getByTestId("signin")).toBeVisible();
-        expect(await page.locator(`#event-${nextKey} details`).count()).toBe(0);
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        ).toBe(true);
-      } finally {
-        await context.close();
-      }
-    });
-
-    test(`${twin} ${viewport.width}: continuation swaps in a keyboard-ready disclosure without rebinding`, async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        viewport,
-        timezoneId: "Pacific/Auckland",
-        serviceWorkers: "block",
-      });
-      try {
-        const requests = await mount(context, twin);
-        const page = await context.newPage();
-        await page.goto(`${origin}/events?view=calendar&month=2030-06`);
-        const continuation = page.locator('td[data-date="2030-06-02"] a[data-cal-jump]');
-        await expect(continuation).toHaveCount(1);
-        await expect(continuation).toContainText("Continues");
-        await expect(continuation).toHaveAttribute(
-          "href",
-          `/events?event=${EVENT_KEY}#event-${EVENT_KEY}`,
-        );
-        await continuation.focus();
-        await page.keyboard.press("Enter");
-        const card = page.locator(`#event-${EVENT_KEY}`);
-        await expect(card).toBeVisible();
-        await expect(page.locator('[data-island="events-calendar"]')).toHaveAttribute(
-          "data-view",
-          "list",
-        );
-        expect(new URL(page.url()).hash).toBe(`#event-${EVENT_KEY}`);
-        expect(requests.documents).toHaveLength(1);
-        expect(requests.fragments).toEqual([`/events?event=${EVENT_KEY}`]);
-        await expect(card).toHaveCount(1);
-        await expect(card.getByTestId("event-going-count")).toHaveText("3 of 8 going");
-        const ids = await page.locator("[id]").evaluateAll((nodes) => nodes.map((node) => node.id));
-        expect(new Set(ids).size).toBe(ids.length);
-        await capture(page, `${twin}-${viewport.width}-swapped-before-toggle`);
-        await assertDisclosure(page, card, FULL_DESCRIPTION, `${twin}-${viewport.width}-swapped`);
-        expect(requests.fragments).toHaveLength(1);
-        const end = card.locator('time[datetime="2030-06-02T08:30:00.000Z"]');
-        await expect(end).toHaveCount(1);
-        await expect(end).toContainText("01:30");
-        await expect(card).toContainText(/(?:2\s+Jun|Jun\w*\s+2\b|2030-06-02)/);
-        await expect(card.getByTestId("signin")).toBeVisible();
-      } finally {
-        await context.close();
-      }
-    });
-  }
-
-  test(`${twin}: Unicode excerpt does not create replacement characters or duplicate accessible prose`, async ({
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]) {
+  test(`Kit ${viewport.width}: no-JS keyboard disclosure keeps the next event scannable`, async ({
     browser,
   }) => {
-    const description = "SCAN-BEGIN " + "🧭".repeat(250) + " SCAN-END";
-    const context = await browser.newContext({ javaScriptEnabled: false });
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport,
+      timezoneId: "Pacific/Auckland",
+      serviceWorkers: "block",
+    });
     try {
-      await mount(context, twin, description);
+      const requests = await mount(context);
       const page = await context.newPage();
       await page.goto(`${origin}/events?view=list&month=2030-06`);
       const card = page.locator(`#event-${EVENT_KEY}`);
-      expect(await card.locator("details").count()).toBe(1);
-      const closed = await card.innerText();
-      expect(closed).not.toContain("�");
-      expect(closed).toContain("🧭");
-      expect(closed).not.toContain("SCAN-END");
-      expect((closed.match(/🧭/gu) ?? []).length).toBeLessThanOrEqual(
-        DESCRIPTION_LIMIT - "SCAN-BEGIN ".length,
+      await expect(card).toBeVisible();
+      await capture(page, `Kit-${viewport.width}-native-before-toggle`);
+      await assertDisclosure(page, card, FULL_DESCRIPTION, `Kit-${viewport.width}-native`);
+      await capture(page, `Kit-${viewport.width}-native-collapsed`);
+      expect(requests.documents).toHaveLength(1);
+      expect(requests.fragments).toHaveLength(0);
+      expect(await card.getByTestId("event-going-count").innerText()).toBe("3 of 8 going");
+      await expect(card.getByTestId("signin")).toBeVisible();
+      expect(await page.locator(`#event-${nextKey} details`).count()).toBe(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test(`Kit ${viewport.width}: continuation swaps in a keyboard-ready disclosure without rebinding`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport,
+      timezoneId: "Pacific/Auckland",
+      serviceWorkers: "block",
+    });
+    try {
+      const requests = await mount(context);
+      const page = await context.newPage();
+      await page.goto(`${origin}/events?view=calendar&month=2030-06`);
+      const continuation = page.locator('td[data-date="2030-06-02"] a[data-cal-jump]');
+      await expect(continuation).toHaveCount(1);
+      await expect(continuation).toContainText("Continues");
+      await expect(continuation).toHaveAttribute(
+        "href",
+        `/events?event=${EVENT_KEY}#event-${EVENT_KEY}`,
       );
-      const summary = card.locator("summary");
-      await summary.focus();
+      await continuation.focus();
       await page.keyboard.press("Enter");
-      expect(await card.locator("details").textContent()).toContain(description);
-      const tree = await card.ariaSnapshot();
-      expect(tree.match(/SCAN-BEGIN/g)).toHaveLength(1);
-      expect(tree.match(/SCAN-END/g)).toHaveLength(1);
+      const card = page.locator(`#event-${EVENT_KEY}`);
+      await expect(card).toBeVisible();
+      await expect(page.locator('[data-island="events-calendar"]')).toHaveAttribute(
+        "data-view",
+        "list",
+      );
+      expect(new URL(page.url()).hash).toBe(`#event-${EVENT_KEY}`);
+      expect(requests.documents).toHaveLength(1);
+      expect(requests.fragments).toEqual([`/events?event=${EVENT_KEY}`]);
+      await expect(card).toHaveCount(1);
+      await expect(card.getByTestId("event-going-count")).toHaveText("3 of 8 going");
+      const ids = await page.locator("[id]").evaluateAll((nodes) => nodes.map((node) => node.id));
+      expect(new Set(ids).size).toBe(ids.length);
+      await capture(page, `Kit-${viewport.width}-swapped-before-toggle`);
+      await assertDisclosure(page, card, FULL_DESCRIPTION, `Kit-${viewport.width}-swapped`);
+      expect(requests.fragments).toHaveLength(1);
+      const end = card.locator('time[datetime="2030-06-02T08:30:00.000Z"]');
+      await expect(end).toHaveCount(1);
+      await expect(end).toContainText("01:30");
+      await expect(card).toContainText(/(?:2\s+Jun|Jun\w*\s+2\b|2030-06-02)/);
+      await expect(card.getByTestId("signin")).toBeVisible();
     } finally {
       await context.close();
     }
   });
 }
+
+test(`Kit: Unicode excerpt does not create replacement characters or duplicate accessible prose`, async ({
+  browser,
+}) => {
+  const description = "SCAN-BEGIN " + "🧭".repeat(250) + " SCAN-END";
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    await mount(context, description);
+    const page = await context.newPage();
+    await page.goto(`${origin}/events?view=list&month=2030-06`);
+    const card = page.locator(`#event-${EVENT_KEY}`);
+    expect(await card.locator("details").count()).toBe(1);
+    const closed = await card.innerText();
+    expect(closed).not.toContain("�");
+    expect(closed).toContain("🧭");
+    expect(closed).not.toContain("SCAN-END");
+    expect((closed.match(/🧭/gu) ?? []).length).toBeLessThanOrEqual(
+      DESCRIPTION_LIMIT - "SCAN-BEGIN ".length,
+    );
+    const summary = card.locator("summary");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    expect(await card.locator("details").textContent()).toContain(description);
+    const tree = await card.ariaSnapshot();
+    expect(tree.match(/SCAN-BEGIN/g)).toHaveLength(1);
+    expect(tree.match(/SCAN-END/g)).toHaveLength(1);
+  } finally {
+    await context.close();
+  }
+});

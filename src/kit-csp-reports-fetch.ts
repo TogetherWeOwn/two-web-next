@@ -1,5 +1,6 @@
 import { processCspReport } from "./csp-reports";
 import type { Env } from "./env";
+import { decodeRoutePath } from "./http/path";
 
 export const KIT_CSP_REPORTS_ROUTE = {
   method: "POST",
@@ -14,7 +15,7 @@ export function fetchKitCspReports(
 ): Promise<Response> | null {
   if (
     request.method !== KIT_CSP_REPORTS_ROUTE.method ||
-    new URL(request.url).pathname !== KIT_CSP_REPORTS_ROUTE.path
+    decodeRoutePath(new URL(request.url).pathname) !== KIT_CSP_REPORTS_ROUTE.path
   )
     return null;
 

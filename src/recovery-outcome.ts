@@ -1,4 +1,3 @@
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { HtmlOutcome, HtmlOutcomeRenderer } from "./html-outcome";
 
 export interface RecoveryModel {
@@ -12,7 +11,7 @@ export interface RecoveryModel {
 export type RecoveryRender = (model: RecoveryModel) => Promise<Response>;
 
 export interface RecoveryOutcomeOptions {
-  status?: ContentfulStatusCode;
+  status?: number;
   headers?: Record<string, string>;
 }
 

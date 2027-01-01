@@ -7,6 +7,9 @@ import {
   EVENT_DISCORD_RSVP_TESTID,
   EVENT_DRAFT_TESTID,
   EVENT_ONGOING_TESTID,
+  EVENT_OWN_RSVP_TESTID,
+  EVENT_RSVP_TESTID,
+  OWN_RSVP_COPY,
   SCHEDULE_AVAILABILITY_TESTID,
   SPOTS_LEFT_TESTID,
   cardDayLabel,
@@ -38,6 +41,7 @@ const cancelled = $derived(e.kind === "event" && e.status === "cancelled");
 const draft = $derived(e.kind === "event" && e.status === "draft");
 const tz = $derived(effectiveZone(e.zone));
 const availability = $derived(e.availability);
+const rsvp = $derived(e.kind === "event" ? e.rsvp : undefined);
 const host = $derived(e.kind === "event" ? e.host.trim() : "");
 const startDay = $derived(wallDateIso(e.startsAt, tz));
 const endDay = $derived(e.endsAt ? wallDateIso(e.endsAt, tz) : null);
@@ -71,13 +75,12 @@ const full = $derived(
     </div>
     <div class="schedule-info">
       <svelte:element this={titleLevel === 4 ? "h4" : "h3"}>
-        {#if e.kind === "event" && e.status !== "cancelled"}<a href={`/e/${e.eventKey}`}>{#if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}</a>{:else if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}
+        {#if e.kind === "event" && e.status !== "cancelled"}<a href={`/e/${e.eventKey}`}>{#if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}</a>{:else if titleSegments}<span>{@render marked(titleSegments)}</span>{:else}{e.title}{/if}{#if availability?.ongoing}{" "}<span class="schedule-badge" data-testid={EVENT_ONGOING_TESTID}>{ONGOING_COPY}</span>{/if}
       </svelte:element>
       {#if e.kind === "event" && e.game}<p>{e.game}</p>{/if}
       {#if host !== ""}<p data-testid={EVENT_CARD_HOST_TESTID}>Hosted by {host}</p>{/if}
       {#if draft}{" "}<span class="schedule-badge" data-testid={EVENT_DRAFT_TESTID}>Draft</span>{" "}{/if}
       {#if cancelled}{" "}<span class="schedule-badge" data-testid={EVENT_CANCELLED_TESTID}>Cancelled</span>{" "}{/if}
-      {#if availability?.ongoing}{" "}<span class="schedule-badge" data-testid={EVENT_ONGOING_TESTID}>{ONGOING_COPY}</span>{" "}{/if}
       {#if e.location}<p class="schedule-location">{e.location}</p>{/if}
       {#if descriptionPoints.length > DESCRIPTION_LIMIT}
         <details class="schedule-text">
@@ -104,6 +107,10 @@ const full = $derived(
           <a href={member ? inviteUrl : "/join"} data-testid={EVENT_DISCORD_RSVP_TESTID}>{EVENTS_EMPTY_COPY.discordRsvp}</a>
         {:else if !member && !cancelled}
           <a href={loginUrl(loginReturnTo)} data-testid="signin">{EVENTS_EMPTY_COPY.signIn}</a>
+        {:else if rsvp === "open"}
+          <a href={`/e/${e.key}`} aria-label={`${EVENTS_EMPTY_COPY.rsvp}: ${e.title}`} data-testid={EVENT_RSVP_TESTID}>{EVENTS_EMPTY_COPY.rsvp}</a>
+        {:else if rsvp}
+          <span class="ember-tag" data-status={rsvp} data-testid={EVENT_OWN_RSVP_TESTID}>{OWN_RSVP_COPY[rsvp]}</span>
         {/if}
       {/if}
     </div>

@@ -6,8 +6,8 @@
   --two-layout-container: 1160px;
   --two-layout-gutter-wide: clamp(20px, 4.4vw, 56px);
   --two-layout-gutter-compact: var(--two-layout-gutter-wide);
-  --two-size-header-wide: 67px;
-  --two-size-header-compact: 67px;
+  --two-size-header-wide: 69px;
+  --two-size-header-compact: 69px;
   --ember-hair-1: rgba(255, 236, 220, 0.08);
   --ember-hair-2: rgba(255, 236, 220, 0.16);
 }
@@ -87,7 +87,7 @@
 .ember-top::before {
   content: "";
   display: block;
-  height: 2px;
+  height: 4px;
   background: linear-gradient(
     90deg,
     var(--two-color-grad-ember) 0%,
@@ -187,11 +187,14 @@
     display: contents;
   }
   .ember-nav {
-    gap: 18px;
+    gap: 16px;
   }
   .ember-account {
     gap: 12px;
     margin-left: auto;
+  }
+  .ember-shell .ember-account :is(a, button) {
+    font-weight: var(--two-font-weight-regular);
   }
   .ember-account + .ember-join,
   .ember-menu + .ember-join {
@@ -231,11 +234,11 @@
   }
   .ember-menu:popover-open {
     position: fixed;
-    inset: 67px 0 auto;
+    inset: var(--two-size-header-compact) 0 auto;
     box-sizing: border-box;
     width: 100%;
     max-width: none;
-    max-height: calc(100dvh - 67px);
+    max-height: calc(100dvh - var(--two-size-header-compact));
     margin: 0;
     overflow: auto;
     padding: 8px var(--two-layout-gutter-wide) 16px;
@@ -301,11 +304,13 @@
   margin-inline: auto;
 }
 .ember-shell .ember-foot p {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.6em;
   margin: 0;
   color: inherit;
 }
 .ember-foot p span {
-  margin-left: 0.6em;
   white-space: nowrap;
 }
 .ember-shell .ember-foot nav {

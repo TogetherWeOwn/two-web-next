@@ -34,8 +34,6 @@ const { compile: compileTailwind } = webRequire("@tailwindcss/node") as {
   ) => Promise<{ build: (candidates: string[]) => string }>;
 };
 
-const INVITE = "https://discord.gg/fixture-invite";
-
 interface ExpectedLink {
   testid: string;
   name: string;
@@ -46,7 +44,7 @@ const HOME: ExpectedLink = { testid: "error-home", name: "Back to the homepage",
 const INVITE_LINK: ExpectedLink = {
   testid: "error-invite",
   name: "Use the Discord invite instead",
-  href: INVITE,
+  href: "/join",
 };
 
 const ADMIN_BACK = { href: "/admin/events/game-night", label: "Back to the event editor" };
@@ -61,7 +59,7 @@ const CASES: Array<{ code: KitErrorStatus; links: ExpectedLink[]; searchForm?: b
   {
     code: 404,
     links: [
-      { testid: "error-join", name: "Join with Discord", href: "/auth/discord" },
+      { testid: "error-join", name: "Join with Discord", href: "/join" },
       HOME,
       { testid: "error-all-events", name: "Browse all events", href: "/events" },
     ],
@@ -123,7 +121,7 @@ describe.skipIf(process.env.KIT_ERROR_SHELL_BROWSER_TESTS !== "true")(
 import { render } from "svelte/server";
 import ErrorShell from ${JSON.stringify(join(worktree, "web/src/lib/ErrorShell.svelte"))};
 export function renderErrorShell(code, adminBack) {
-  const { head, body } = render(ErrorShell, { props: { code, inviteUrl: ${JSON.stringify(INVITE)}, adminBack: adminBack ?? null } });
+  const { head, body } = render(ErrorShell, { props: { code, adminBack: adminBack ?? null } });
   return { head, body };
 }
 `,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { serveIgdbImage } from "../src/games/igdb-image-proxy";
 import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE } from "../src/games/igdb-images";
 import { observeHttpRequest } from "../src/http/request-observation";
@@ -15,7 +15,7 @@ const cover = "/igdb-images/t_cover_big/co1234.jpg";
 const cardCover = "/igdb-images/t_cover_small/co1234.jpg";
 const retinaCardCover = "/igdb-images/t_cover_small_2x/co1234.jpg";
 
-function fixture() {
+function fixture(serveImage = serveIgdbImage) {
   const fetcher = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", fetcher);
   const cache = {
@@ -24,7 +24,7 @@ function fixture() {
   };
   const work: Promise<unknown>[] = [];
   const openCache = vi.fn(async () => cache);
-  const serve = (request: Request) => serveIgdbImage(request, openCache, (task) => work.push(task));
+  const serve = (request: Request) => serveImage(request, openCache, (task) => work.push(task));
   return { fetcher, cache, openCache, work, serve };
 }
 
@@ -142,6 +142,116 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+async function timeoutFixture() {
+  vi.resetModules();
+  return fixture((await import("../src/games/igdb-image-proxy")).serveIgdbImage);
+}
+
+function mockImageTimeouts(fetcher: ReturnType<typeof fixture>["fetcher"], count: number) {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  onTestFinished(() => timeout.mockRestore());
+  for (let attempt = 0; attempt < count; attempt++) {
+    const deadline = new AbortController();
+    timeout.mockReturnValueOnce(deadline.signal);
+    fetcher.mockImplementationOnce(async () => {
+      deadline.abort(new DOMException("Synthetic IGDB deadline", "TimeoutError"));
+      throw deadline.signal.reason;
+    });
+  }
+  return timeout;
+}
+
+it.each([
+  ["GET", cover, "image/jpeg"],
+  ["HEAD", "/igdb-images/t_screenshot_med/co2345.webp", "image/webp"],
+])("recovers %s %s after the first IGDB deadline", async (method, path, type) => {
+  const { serve, cache, fetcher, work } = await timeoutFixture();
+  const timeout = mockImageTimeouts(fetcher, 1);
+  fetcher.mockResolvedValueOnce(
+    new Response(method === "GET" ? "image bytes" : null, { headers: { "Content-Type": type } }),
+  );
+  const response = await serve(new Request(site + path, { method }));
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toBe(type);
+  expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
+  if (method === "GET") expect(await response.text()).toBe("image bytes");
+  else expect(response.body).toBeNull();
+  await Promise.all(work);
+  expect(cache.put).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
+  if (method === "GET") expect(await cache.put.mock.calls[0]?.[1].text()).toBe("image bytes");
+  expect(timeout.mock.calls).toEqual([[8_000], [8_000]]);
+  expect(fetcher.mock.calls).toEqual(
+    timeout.mock.results.map(({ value: signal }) => [
+      cdn + path.slice("/igdb-images".length),
+      { method, redirect: "manual", signal },
+    ]),
+  );
+  expect(timeout.mock.results[1]?.value.aborted).toBe(false);
+});
+
+it.each([
+  [cover, 502, null, 2],
+  [retinaCardCover, 307, cover, 1],
+] as const)("bounds IGDB deadline handling for %s", async (path, status, location, attempts) => {
+  const { serve, cache, fetcher } = await timeoutFixture();
+  mockImageTimeouts(fetcher, attempts);
+
+  const response = await serve(new Request(site + path));
+
+  expect(response.status).toBe(status);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get("Location")).toBe(location);
+  expect(fetcher).toHaveBeenCalledTimes(attempts);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
+it("limits concurrent IGDB timeout retries and recovers after the cooldown", async () => {
+  const { serve, cache, fetcher, work } = await timeoutFixture();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+  onTestFinished(() => clock.mockRestore());
+
+  const paths = [
+    cover,
+    "/igdb-images/t_cover_big/co2345.jpg",
+    "/igdb-images/t_cover_big/co3456.jpg",
+  ];
+  let finishRetry!: (response: Response) => void;
+  const retry = new Promise<Response>((resolve) => {
+    finishRetry = resolve;
+  });
+  const image = () => new Response("image bytes", { headers: { "Content-Type": "image/jpeg" } });
+  mockImageTimeouts(fetcher, paths.length);
+  fetcher.mockReturnValueOnce(retry);
+  fetcher.mockImplementation(async () => image());
+
+  const requests = paths.map((path) => serve(new Request(site + path)));
+  const refused = await Promise.all(requests.slice(1));
+  finishRetry(image());
+  const recovered = await requests[0]!;
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(refused.map((response) => response.status)).toEqual([503, 503]);
+  expect(refused.map((response) => response.headers.get("Cache-Control"))).toEqual([
+    "no-store",
+    "no-store",
+  ]);
+  expect(recovered.status).toBe(200);
+  expect(await recovered.text()).toBe("image bytes");
+
+  mockImageTimeouts(fetcher, 1);
+  expect((await serve(new Request(site + paths[1]))).status).toBe(503);
+  expect(fetcher).toHaveBeenCalledTimes(5);
+
+  clock.mockReturnValue(11_000);
+  mockImageTimeouts(fetcher, 1);
+  const afterCooldown = await serve(new Request(site + paths[1]));
+  expect(afterCooldown.status).toBe(200);
+  expect(await afterCooldown.text()).toBe("image bytes");
+  expect(fetcher).toHaveBeenCalledTimes(7);
+  await Promise.all(work);
+  expect(cache.put).toHaveBeenCalledTimes(2);
+});
+
 it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   try {
@@ -189,7 +299,35 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(response.status).toBe(502);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   await Promise.all(work);
+  expect(fetcher).toHaveBeenCalledTimes(5);
   expect(cache.put).not.toHaveBeenCalled();
+});
+
+it("catches rejecting body.cancel calls on cached HEAD hits and unusable upstream bodies", async () => {
+  let canceled = 0;
+  const rejectingStream = () =>
+    new ReadableStream({
+      cancel() {
+        canceled += 1;
+        return Promise.reject(new Error("synthetic cancel failure"));
+      },
+    });
+  const { serve, cache, fetcher, work } = fixture();
+  cache.match.mockResolvedValueOnce(
+    new Response(rejectingStream(), { headers: { "Content-Type": "image/jpeg" } }),
+  );
+  const head = await serve(new Request(site + cover, { method: "HEAD" }));
+  expect(head.status).toBe(200);
+
+  fetcher.mockResolvedValueOnce(
+    new Response(rejectingStream(), { headers: { "Content-Type": "text/html" } }),
+  );
+  const badUpstream = await serve(new Request(site + cover));
+  expect(badUpstream.status).toBe(502);
+
+  await Promise.all(work);
+  expect(canceled).toBe(2);
+  expect(work).toHaveLength(2);
 });
 
 it("logs bounded IGDB cache and upstream outcomes on the existing Kit request event", async () => {
@@ -220,7 +358,7 @@ it("logs bounded IGDB cache and upstream outcomes on the existing Kit request ev
           {
             appUrl: site,
             resolve: () => serve(request),
-            honoFetch: async () => new Response(null, { status: 404 }),
+            resolveUnmatched: async () => new Response(null, { status: 404 }),
             apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
           },
         ),
@@ -340,16 +478,16 @@ it.each([cover, cardCover, retinaCardCover])(
       route: { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id },
     };
     const resolve = vi.fn(() => serve(event.request));
-    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 404 }));
     const sessionFor = vi.fn();
-    const deps = { appUrl: site, resolve, honoFetch, sessionFor };
+    const deps = { appUrl: site, resolve, resolveUnmatched, sessionFor };
     const response = await dispatchHookRequest(event, {
       ...deps,
       apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
     });
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
     await Promise.all(work);
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();
     expect((await dispatchHookRequest(event, deps)).status).toBe(404);
     expect(resolve).toHaveBeenCalledOnce();

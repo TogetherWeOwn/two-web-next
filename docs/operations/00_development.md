@@ -17,16 +17,16 @@ make setup
 | Command | What it runs |
 | --- | --- |
 | `make fmt` / `make fmt-check` | Biome formatting (`biome.json`) |
-| `make lint` | `npm run lint`: Biome lint, warnings fail |
+| `make lint` | checks for Hono imports and dependencies, runs `oxlint` (missing awaits, misused promises and incomplete switches in `src`, `edge`, `tail`, `lib` and `integrations`) and Biome lint, and verifies script paths |
 | `make typecheck` | `npm run typecheck` (Worker and `ci/`), `npm run e2e:typecheck`, and `svelte-check` in `web/` |
 | `make test` | `make test-unit` (Vitest), `make test-smoke` (node:test smoke fixtures) and `make test-tier0` (tier-0 suite) |
-| `make build` | builds the SvelteKit app and bundles the Hono Worker with `wrangler deploy --dry-run`; it never deploys |
+| `make build` | builds SvelteKit and runs a dry-run `wrangler deploy` to bundle the web Worker without deploying |
 
 `make test TEST_ARGS=test/some.test.ts` runs one Vitest file.
 
 ## Test database
 
-Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guard.ts` accepts only `agent-testdb` or the CI Postgres service. CI starts Postgres 17, runs `ci/disposable-runtime-role.sql` twice (it must be idempotent), applies migrations with `npm run db:migrate`, then runs the suite in shards.
+Database suites skip unless `DATABASE_URL` is set, and `test/global-test-db-guard.ts` accepts only `agent-testdb` or the CI Postgres service. CI starts Postgres 17, runs `ci/disposable-runtime-role.sql` twice (it must be idempotent), applies migrations with `npm run db:migrate`, then runs the suite in shards. For local full-suite runs on `agent-testdb`, create a fresh run-owned database named `two_web_next_tog<digits>` (never the shared `two_web_next` database), point `DATABASE_URL` at that database, run `ci/disposable-runtime-role.sql` if the cluster does not yet have the `two_web_app` role, and run `npm run db:migrate` before running the database tests.
 
 ## Product checks outside `make check`
 

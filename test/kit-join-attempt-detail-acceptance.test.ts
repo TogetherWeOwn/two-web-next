@@ -223,7 +223,7 @@ describe("acceptance: detail route classification and audited release", () => {
   const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
     appUrl: APP_URL,
     featuredImageHosts: "",
-    honoFetch: vi.fn(async () => new Response("hono")),
+    resolveUnmatched: vi.fn(async () => new Response("unmatched")),
     resolve: vi.fn(
       async () =>
         new Response(

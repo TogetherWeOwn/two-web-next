@@ -102,8 +102,7 @@ describe("web migration journal comparison", () => {
     expect(baseline).toBe(32);
     expect(transition).toBe(36);
     expect(deferred).toBe(36);
-    const laterRequired = applied.length - (index("1059") + 1);
-    const pendingAt = (end: number) => (laterRequired === 0 ? 0 : applied.length - end);
+    const pendingAt = (end: number) => index("1060") + 1 - end;
     const newerForeignRow = { created_at: "9999999999999" };
     expect(pendingWebMigrations(applied.slice(0, baseline))).toBe(applied.length - baseline);
     for (let end = baseline; end <= transition; end += 1) {
@@ -116,10 +115,10 @@ describe("web migration journal comparison", () => {
     );
     expect(
       pendingWebMigrations([...applied.slice(0, baseline), applied[baseline + 1]!], true),
-    ).toBe(laterRequired === 0 ? 1 : applied.length - baseline - 1);
+    ).toBe(pendingAt(baseline + 1));
     expect(
       pendingWebMigrations([...applied.slice(0, transition - 1), applied[deferred]!], true),
-    ).toBe(laterRequired + 1);
+    ).toBe(pendingAt(transition));
     const withoutCatalog = applied.filter((_, i) => i !== index("1040"));
     expect(pendingWebMigrations(withoutCatalog)).toBe(1);
     expect(pendingWebMigrations(withoutCatalog, true)).toBe(1);
@@ -175,7 +174,13 @@ describe("web migration journal comparison", () => {
     expect(pendingWebMigrations(withoutEditions, true)).toBe(1);
     const withoutSitemapIndex = applied.filter((_, i) => i !== index("1059"));
     expect(pendingWebMigrations(withoutSitemapIndex)).toBe(1);
-    expect(pendingWebMigrations(withoutSitemapIndex, true)).toBe(laterRequired);
+    expect(pendingWebMigrations(withoutSitemapIndex, true)).toBe(1);
+    const withoutRetention = applied.filter((_, i) => i !== index("1060"));
+    expect(pendingWebMigrations(withoutRetention)).toBe(1);
+    expect(pendingWebMigrations(withoutRetention, true)).toBe(1);
+    const withoutAlertAddedAt = applied.filter((_, i) => i !== index("1061"));
+    expect(pendingWebMigrations(withoutAlertAddedAt)).toBe(1);
+    expect(pendingWebMigrations(withoutAlertAddedAt, true)).toBe(0);
     expect(pendingWebMigrations(applied, true)).toBe(0);
     expect(() => pendingWebMigrations([{ created_at: null }], true)).toThrow();
   });
@@ -386,6 +391,7 @@ describe("GET /up", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("x-two-origin")).toBe("two-web-next");
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "error",
       pending_migrations: null,
@@ -404,6 +410,7 @@ describe("GET /up", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "ok",
       pending_migrations: 1,
@@ -422,6 +429,7 @@ describe("GET /up", () => {
     );
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       status: "degraded",
       db: "ok",
       pending_migrations: null,
@@ -444,6 +452,7 @@ describe("GET /up", () => {
       );
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -527,6 +536,7 @@ describe("/up required Worker secrets", () => {
         expect(res.headers.get("x-two-origin")).toBe("two-web-next");
         const text = await res.text();
         expect(JSON.parse(text)).toEqual({
+          request_id: res.headers.get("x-request-id"),
           status: "degraded",
           db: "ok",
           pending_migrations: 0,
@@ -557,6 +567,7 @@ describe("/up required Worker secrets", () => {
       );
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -575,6 +586,7 @@ describe("/up required Worker secrets", () => {
       expect(res.status).toBe(503);
       const text = await res.text();
       expect(JSON.parse(text)).toEqual({
+        request_id: res.headers.get("x-request-id"),
         status: "degraded",
         db: "error",
         pending_migrations: null,
@@ -849,6 +861,7 @@ describe("/up bounded reads", () => {
         const response = await res;
         expect(response.status).toBe(503);
         expect(await response.json()).toEqual({
+          request_id: response.headers.get("x-request-id"),
           status: "degraded",
           db: stage === "ping" ? "error" : "ok",
           pending_migrations: null,

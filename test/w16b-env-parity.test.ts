@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
-import { Home } from "../src/pages";
+import { renderHome } from "./helpers/home-page";
 import { robotsTagFor, SECURITY_HEADERS } from "../src/headers";
 import { buildRobots } from "../src/seo";
 import { STAGING_APP_URL } from "../src/qa";
 import type { Env } from "../src/env";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const PROD_APP_URL = "https://togetherweown.com";
 
@@ -115,7 +118,7 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
   it("adds form-action 'self': every form posts same-origin, logout still works", async () => {
     const csp = directives(await app.request("/", {}, staging));
     expect(csp["form-action"]).toBe("'self'");
-    const signedIn = Home({
+    const signedIn = renderHome({
       session: { id: "fixture", username: "parity", avatar: null, member: true, moderator: false },
       notice: null,
       inviteUrl: "https://discord.gg/configured",
@@ -124,7 +127,7 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
       upcomingEvents: [],
       eventsUnavailable: false,
       featured: [],
-    })!.toString();
+    });
     expect(signedIn).toContain('<form method="post" action="/logout">');
   });
 

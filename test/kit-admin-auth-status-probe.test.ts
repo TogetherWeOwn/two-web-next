@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import production from "../src/index";
-import { AUTH_STATUS_COOKIE } from "../src/auth-status";
+import production from "./app";
+import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import type { Env } from "../src/env";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -68,7 +68,7 @@ const bearerOf = (pair: string): string => {
   return signedValue.slice(0, signedValue.lastIndexOf("."));
 };
 
-describe("Hono reference: moderator tab-sync probe (the contract the Kit port preserves)", () => {
+describe("moderator tab-sync probe", () => {
   it("moderator GET /admin sets the signed probe cookie and exactly one tab-sync controller", async () => {
     const store = createMemorySessionStore();
     const mod = await moderatorCookie(store);

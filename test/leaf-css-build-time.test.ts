@@ -51,7 +51,8 @@ describe("critical CSS is a build output, not a source", () => {
   });
 
   it("regenerates the bundle before every local dev server start", () => {
-    expect(scriptsOf("package.json").dev ?? "").toMatch(/^npm run generate:first-party && /);
+    expect(scriptsOf("package.json").dev ?? "").toMatch(/^npm --prefix web run build && /);
+    expect(scriptsOf("web/package.json").build ?? "").toMatch(/^npm run generate:first-party && /);
   });
 
   it("regenerates the bundle before every Kit build", () => {

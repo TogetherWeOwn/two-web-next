@@ -1,4 +1,17 @@
-import { Hono } from "hono";
+function matchesRoute(pattern, path) {
+  const values = path.split("/");
+  const segments = pattern.split("/");
+  return (
+    segments.length === values.length &&
+    segments.every((part, index) => {
+      if (!part.startsWith(":")) return part === values[index];
+      if (!values[index]) return false;
+      if (part === ":file{.+\\.ics}") return /^.+\.ics$/.test(values[index]);
+      if (part === ":file{.+\\.md}") return /^.+\.md$/.test(values[index]);
+      return !part.includes("{");
+    })
+  );
+}
 
 export const WCAG_AA_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 
@@ -18,8 +31,7 @@ export function auditCases(routes, coverage) {
       `GET route coverage drift: missing=${unknown.join(", ")}; stale=${stale.join(", ")}`,
     );
   }
-  const matcher = new Hono();
-  for (const route of routes) matcher.router.add(route.method, route.path, route);
+  const reads = routes.filter(({ method }) => method === "GET");
   return registered.flatMap((route) => {
     const entry = coverage[route] ?? {
       cases: [{ path: route, identity: route.startsWith("/admin") ? "moderator" : "guest" }],
@@ -30,9 +42,8 @@ export function auditCases(routes, coverage) {
     }
     if (!entry.cases?.length) throw new Error(`No audit cases for ${route}`);
     return entry.cases.map((scenario) => {
-      const path = concreteAuditPath(scenario.path, route, matcher);
-      const matches = matcher.router.match("GET", path)[0];
-      const firstGet = matches.find(([matched]) => matched.method === "GET")?.[0];
+      const path = concreteAuditPath(scenario.path, route);
+      const firstGet = reads.find((entry) => matchesRoute(entry.path, path));
       if (firstGet?.path !== route) {
         throw new Error(
           `Invalid audit path for ${route}: ${scenario.path} does not match the registered GET`,
@@ -43,7 +54,7 @@ export function auditCases(routes, coverage) {
   });
 }
 
-function concreteAuditPath(raw, route, matcher) {
+function concreteAuditPath(raw, route) {
   const refuse = () => {
     throw new Error(`Invalid audit path for ${route}: ${String(raw)}`);
   };
@@ -67,7 +78,7 @@ function concreteAuditPath(raw, route, matcher) {
     decoded.split("/").some((segment) => segment === "." || segment === "..")
   )
     return refuse();
-  return matcher.getPath(new Request(url));
+  return decoded;
 }
 
 export function auditDatabaseUrl(raw, githubActions = false) {

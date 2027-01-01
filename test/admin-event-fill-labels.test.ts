@@ -1,9 +1,9 @@
-import { jsx } from "hono/jsx/jsx-runtime";
-import { serializeSigned } from "hono/utils/cookie";
+import { withoutSvelteMarkers } from "./helpers/html-text";
+import { renderEvents } from "./helpers/admin-pages";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parseEventListQuery } from "../src/admin/event-list";
-import { EventsPage } from "../src/admin/pages";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { type EventListRow } from "../src/admin/store";
 import { events, rsvps } from "../src/db/admin-schema";
 import type { Env } from "../src/env";
@@ -86,14 +86,14 @@ function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
 }
 
 function fillCell(html: string, key: string): string {
-  const m = html.match(new RegExp(`<td data-testid="event-fill-${key}">([\\s\\S]*?)</td>`));
+  const m = html.match(new RegExp(`<td[^>]*data-testid="event-fill-${key}">([\\s\\S]*?)</td>`));
   if (!m) throw new Error(`no fill cell for ${key}`);
-  return m[1]!;
+  return withoutSvelteMarkers(m[1]!).trim();
 }
 
 const DEFAULT_QUERY = parseEventListQuery({});
 
-describe("admin event fill column and UTC labels (no DB)", () => {
+describe("admin event fill column and UTC labels (no DB)", async () => {
   const rows = [
     row({ eventKey: "fill-partial", goingCount: 1, capacity: 4 }),
     row({ eventKey: "fill-full", goingCount: 2, capacity: 2 }),
@@ -101,7 +101,7 @@ describe("admin event fill column and UTC labels (no DB)", () => {
     row({ eventKey: "fill-open", goingCount: 3, capacity: null }),
     row({ eventKey: "fill-empty", goingCount: 0, capacity: 3 }),
   ];
-  const html = String(jsx(EventsPage, { rows, query: DEFAULT_QUERY, hasNext: false }));
+  const html = await renderEvents(rows, DEFAULT_QUERY);
 
   it("labels the starts column as UTC in the header and its sort toggle", () => {
     expect(html).toContain("Starts (UTC)");
@@ -111,33 +111,30 @@ describe("admin event fill column and UTC labels (no DB)", () => {
 
   it("renders UTC instants inside <time datetime> bytes", () => {
     expect(html).toContain(
-      '<time datetime="2026-06-15T00:30:00.000Z">2026-06-15T00:30:00.000Z</time>',
+      '<time datetime="2026-06-15T00:30:00.000Z">2026-06-15 00:30:00.000 UTC</time>',
     );
   });
 
-  it("renders the same UTC bytes for one instant in two zones (London/New York rollover)", () => {
+  it("renders the same UTC bytes for one instant in two zones (London/New York rollover)", async () => {
     const instant = new Date("2026-06-15T00:30:00Z");
-    const pair = String(
-      jsx(EventsPage, {
-        rows: [
-          row({
-            eventKey: "fill-london",
-            timezone: "Europe/London",
-            startsAt: instant,
-            goingCount: 1,
-            capacity: 4,
-          }),
-          row({
-            eventKey: "fill-new-york",
-            timezone: "America/New_York",
-            startsAt: instant,
-            goingCount: 1,
-            capacity: 4,
-          }),
-        ],
-        query: DEFAULT_QUERY,
-        hasNext: false,
-      }),
+    const pair = await renderEvents(
+      [
+        row({
+          eventKey: "fill-london",
+          timezone: "Europe/London",
+          startsAt: instant,
+          goingCount: 1,
+          capacity: 4,
+        }),
+        row({
+          eventKey: "fill-new-york",
+          timezone: "America/New_York",
+          startsAt: instant,
+          goingCount: 1,
+          capacity: 4,
+        }),
+      ],
+      DEFAULT_QUERY,
     );
     const bytes = pair.match(/<time datetime="([^"]+)">[^<]*<\/time>/g);
     expect(bytes).toHaveLength(2);
@@ -145,25 +142,22 @@ describe("admin event fill column and UTC labels (no DB)", () => {
     expect(bytes![0]).toContain("2026-06-15T00:30:00.000Z");
   });
 
-  it("renders a New York evening wall time as the UTC date, not the wall date", () => {
-    const ny = String(
-      jsx(EventsPage, {
-        rows: [
-          row({
-            eventKey: "fill-ny-evening",
-            timezone: "America/New_York",
-            startsAt: new Date("2026-01-15T02:00:00Z"),
-            endsAt: new Date("2026-01-15T04:00:00Z"),
-            goingCount: 0,
-            capacity: null,
-          }),
-        ],
-        query: DEFAULT_QUERY,
-        hasNext: false,
-      }),
+  it("renders a New York evening wall time as the UTC date, not the wall date", async () => {
+    const ny = await renderEvents(
+      [
+        row({
+          eventKey: "fill-ny-evening",
+          timezone: "America/New_York",
+          startsAt: new Date("2026-01-15T02:00:00Z"),
+          endsAt: new Date("2026-01-15T04:00:00Z"),
+          goingCount: 0,
+          capacity: null,
+        }),
+      ],
+      DEFAULT_QUERY,
     );
     expect(ny).toContain(
-      '<time datetime="2026-01-15T02:00:00.000Z">2026-01-15T02:00:00.000Z</time>',
+      '<time datetime="2026-01-15T02:00:00.000Z">2026-01-15 02:00:00.000 UTC</time>',
     );
   });
 

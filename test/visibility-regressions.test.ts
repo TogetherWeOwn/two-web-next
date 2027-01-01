@@ -5,7 +5,7 @@ import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { build } from "esbuild";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { events, rsvps } from "../src/db/admin-schema";
@@ -49,8 +49,7 @@ type VisibilityClass =
   | "member-session"
   | "moderator-admin"
   | "auth-or-probe"
-  | "internal"
-  | "hono-fallback";
+  | "internal";
 
 const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
   "public-anonymous": [
@@ -87,6 +86,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "igdb-images/[size]/[filename]/+server.ts",
     "join.md/+server.ts",
     "join/+page.server.ts",
+    "leaderboards/discord-sync/+server.ts",
     "llms.txt/+server.ts",
     "mcp/+server.ts",
     "openapi.json/+server.ts",
@@ -95,6 +95,8 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "robots.txt/+server.ts",
     "rules.md/+server.ts",
     "rules/+page.server.ts",
+    "saved-games/+server.ts",
+    "sitemap.xml/+server.ts",
     "sitemap_index.xml/+server.ts",
     "terms.md/+server.ts",
     "terms/+page.server.ts",
@@ -194,7 +196,6 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "__site/recovery/+page.server.ts",
     "__site/rsvp-refusal/+page.server.ts",
   ],
-  "hono-fallback": ["[...path]/+server.ts"],
 };
 
 type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore };
@@ -235,7 +236,6 @@ type KitRequestHandler = (event: {
 }) => Promise<Response> | Response;
 
 const ENV_KEY = "__TWO_VISIBILITY_REGRESSION_ENV__";
-const HONO_KEY = "__TWO_VISIBILITY_REGRESSION_HONO__";
 const globalState = globalThis as Record<string, unknown>;
 
 function baseEnv(overrides: Partial<TestEnv> = {}): TestEnv {
@@ -318,8 +318,12 @@ async function signedSessionCookie(
   return header.split(";")[0] ?? "";
 }
 
-async function bundleKitModule<T>(scratch: string, name: string, entryRel: string): Promise<T> {
-  const outfile = join(scratch, `${name}.mjs`);
+const bundleDirs: string[] = [];
+
+async function bundleKitModule<T>(entryRel: string): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
+  bundleDirs.push(dir);
+  const outfile = join(dir, "bundle.mjs");
   const webLibRoot = resolve("web/src/lib");
   await build({
     entryPoints: [resolve(entryRel)],
@@ -334,17 +338,12 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
         target: "ES2022",
         module: "ESNext",
         jsx: "react-jsx",
-        jsxImportSource: "hono/jsx",
       },
     },
     plugins: [
       {
         name: "visibility-regression-kit-runtime",
         setup(plugin) {
-          plugin.onResolve({ filter: /^#lib\/server\/hono\.ts$/ }, () => ({
-            path: "hono-stub",
-            namespace: "kit-test",
-          }));
           plugin.onResolve({ filter: /^#lib\// }, (args) => ({
             path: resolve(webLibRoot, args.path.slice("#lib/".length)),
           }));
@@ -417,15 +416,6 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
             `,
             loader: "js",
           }));
-          plugin.onLoad({ filter: /^hono-stub$/, namespace: "kit-test" }, () => ({
-            contents: `
-              export function honoFetch(request) {
-                const fn = globalThis[${JSON.stringify(HONO_KEY)}];
-                return fn ? fn(request) : new Response("hono-fallback", { status: 200 });
-              }
-            `,
-            loader: "js",
-          }));
         },
       },
     ],
@@ -433,7 +423,6 @@ async function bundleKitModule<T>(scratch: string, name: string, entryRel: strin
   return (await import(pathToFileURL(outfile).href)) as T;
 }
 
-let scratch = "";
 let hooksMod: KitHooksModule;
 let profileLoad: KitLoadFn;
 let memberPageLoad: KitLoadFn;
@@ -443,38 +432,15 @@ let eventDetailJsonGet: KitRequestHandler;
 let queuePreviewGet: KitRequestHandler;
 
 beforeAll(async () => {
-  scratch = await mkdtemp(join(tmpdir(), "visibility-regressions-"));
   const [hooks, profile, memberPage, memberEndpoint, eventDetail, eventJson, queuePreview] =
     await Promise.all([
-      bundleKitModule<KitHooksModule>(scratch, "hooks", "web/src/hooks.server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "profile",
-        "web/src/routes/profile/+page.server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "member-page",
-        "web/src/routes/members/[user]/+page.server.ts",
-      ),
-      bundleKitModule<{ PATCH: KitRequestHandler }>(
-        scratch,
-        "member-patch",
-        "web/src/routes/members/[user]/+server.ts",
-      ),
-      bundleKitModule<{ load: KitLoadFn }>(
-        scratch,
-        "event-detail",
-        "web/src/routes/e/[key]/+page.server.ts",
-      ),
+      bundleKitModule<KitHooksModule>("web/src/hooks.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/profile/+page.server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/[user]/+page.server.ts"),
+      bundleKitModule<{ PATCH: KitRequestHandler }>("web/src/routes/members/[user]/+server.ts"),
+      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/e/[key]/+page.server.ts"),
+      bundleKitModule<{ GET: KitRequestHandler }>("web/src/routes/events/[key]/+server.ts"),
       bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "event-json",
-        "web/src/routes/events/[key]/+server.ts",
-      ),
-      bundleKitModule<{ GET: KitRequestHandler }>(
-        scratch,
-        "queue-preview",
         "web/src/routes/admin/queue/failed/[id]/preview/+server.ts",
       ),
     ]);
@@ -489,11 +455,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete globalState[ENV_KEY];
-  delete globalState[HONO_KEY];
-  if (scratch) await rm(scratch, { recursive: true, force: true });
+  await Promise.all(bundleDirs.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
+  it("resolves relative asset URLs from a file-backed bundle", async () => {
+    const { asset } = await bundleKitModule<{ asset: URL }>(
+      "test/fixtures/visibility-module-url.ts",
+    );
+    expect(asset.protocol).toBe("file:");
+  });
+
   it("classifies every Kit server route file bidirectionally with zero unclassified routes", () => {
     const routesRoot = resolve("web/src/routes");
     const actual = listKitServerFiles(routesRoot, routesRoot);
@@ -533,15 +505,7 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
   const emptyCookies: CookieJar = { get: () => undefined, set: () => {}, delete: () => {} };
 
   it("returns branded 404 with no-store and noindex on /members and /members/ without redirecting", async () => {
-    let honoCalls = 0;
     let resolveCalls = 0;
-    globalState[HONO_KEY] = () => {
-      honoCalls += 1;
-      return new Response("unexpected-hono", {
-        status: 302,
-        headers: { location: "/auth/discord" },
-      });
-    };
 
     for (const [method, path] of [
       ["GET", "/members"],
@@ -567,16 +531,10 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
       expect(response.headers.get("cache-control")).toBe("no-store, private");
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     }
-    expect(honoCalls).toBe(0);
     expect(resolveCalls).toBe(0);
   });
 
   it("keeps /members/:user routed past the retired /members 404", async () => {
-    let honoCalls = 0;
-    globalState[HONO_KEY] = () => {
-      honoCalls += 1;
-      return new Response("unexpected-hono");
-    };
     const response = await hooksMod.handle({
       event: {
         request: new Request(`${APP}/members/${OWNER_ID}`),
@@ -589,7 +547,6 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
       resolve: async () => new Response("kit-member-route"),
     });
     expect(await response.text()).toBe("kit-member-route");
-    expect(honoCalls).toBe(0);
   });
 });
 

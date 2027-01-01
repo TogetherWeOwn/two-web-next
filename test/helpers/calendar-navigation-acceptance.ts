@@ -1,8 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import type { Env } from "../../src/env";
-import { EventsCalendarPage } from "../../src/events/pages";
 import { dispatchEventsRequest } from "../../src/kit-events";
 import type { CalendarState } from "../../src/islands/contracts";
 import {
@@ -11,7 +9,6 @@ import {
   gameRow,
   renderKitEvents,
 } from "./calendar-game-recovery";
-import type { GameTwin } from "./calendar-game-recovery";
 import { gathering } from "./calendar-multiday-acceptance";
 
 export const navigationState: CalendarState = {
@@ -50,21 +47,18 @@ export function navigationData(state: Partial<CalendarState> = {}, totalPages = 
     canonical: "https://calendar.example.test/events",
     loginReturnTo: "/events",
     joinResult: null,
-    queryTooLong: false,
+    queryTooLong: false as const,
     robots: "noindex, follow",
   };
 }
 
 export async function navigationHtml(
-  twin: "Hono" | "Kit",
   state: Partial<CalendarState> = {},
   totalPages = 7,
   empty = false,
 ): Promise<string> {
   const data = navigationData(state, totalPages, empty);
-  return twin === "Hono"
-    ? await jsx(EventsCalendarPage, data).toString()
-    : (await renderKitEvents(data, {})).body;
+  return (await renderKitEvents(data, {})).body;
 }
 
 type Node = DefaultTreeAdapterMap["node"];
@@ -117,12 +111,11 @@ export function navigationRouteFixture() {
   const env = { APP_URL: GAME_ORIGIN, ADMIN_DB: fixture.db } as unknown as Env;
   return {
     ...fixture,
-    async request(twin: GameTwin, path: string, island = false) {
-      if (twin === "Hono") return fixture.render(twin, path, island);
+    async request(path: string, island = false) {
       const request = new Request(new URL(path, GAME_ORIGIN), {
         headers: island ? { "x-two-island": "events-calendar" } : {},
       });
-      return dispatchEventsRequest(request, env, () => fixture.render(twin, path, island), {
+      return dispatchEventsRequest(request, env, () => fixture.render(path, island), {
         guard: async () => null,
         sessionFor: async () => null,
         journeyFor: async () => null,

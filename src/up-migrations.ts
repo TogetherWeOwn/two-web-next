@@ -1,4 +1,4 @@
-import journal from "../drizzle/meta/_journal.json";
+import journal from "../drizzle/meta/_journal.json" with { type: "json" };
 
 // JSON is bundled by Wrangler: no filesystem access or migrator in the Worker.
 // Only this repository's web 1000-series entries participate; bot rows and the
@@ -34,6 +34,7 @@ const optionalCutoverTags = new Set([
   "1057_game-steam-chart-state",
   "1058_member-game-editions",
   "1059_game-sitemap-slug-index",
+  "1061_alert-added-at",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

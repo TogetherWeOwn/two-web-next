@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
-import { profilesApp } from "../src/profiles/routes";
-import { BODY_LIMIT_BYTES } from "../src/body-limit";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
+import { profilesApp } from "./helpers/profiles-app";
+import { BODY_LIMIT_BYTES } from "../src/http/body-limit";
 import type { Env } from "../src/env";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 

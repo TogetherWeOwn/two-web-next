@@ -264,11 +264,12 @@ export function kitEventDetailStore(env: Env): KitEventDetailStore {
 export { formatEventWhen } from "./date-format";
 
 function toLink(link: EventLink, now: Date, zone: string): KitEventDetailLink {
+  const datetime = instantIso(link.startsAt);
   return {
     key: link.eventKey,
     title: link.title,
-    whenText: `${cardTimeLabel(link.startsAt, zone)} ${zone}`,
-    datetime: link.startsAt.toISOString(),
+    whenText: datetime ? `${cardTimeLabel(link.startsAt, zone)} ${zone}` : "",
+    datetime,
     location: link.location,
     game: link.game || null,
     availability: eventLinkAvailability(link, now),
@@ -557,8 +558,8 @@ export async function resolveKitEventDetail(
           location: event.location,
           directionsUrl: event.location ? directionsUrl(event.location) : null,
           organizerName: event.organizer_name ?? null,
-          joinUrl: event.join_url ?? null,
-          joinInstructions: event.join_instructions ?? null,
+          joinUrl: ended ? null : (event.join_url ?? null),
+          joinInstructions: ended ? null : (event.join_instructions ?? null),
           status: event.status,
           isDraft: event.status === "draft",
           isPast: event.status === "past",

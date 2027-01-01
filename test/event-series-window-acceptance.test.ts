@@ -3,7 +3,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { eventSaveBaseline } from "../src/admin/save-baseline";
 import { dispatchWriteBack } from "../src/admin/writeback";
 import { activityLog, events, rsvps } from "../src/db/admin-schema";
@@ -429,10 +429,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const line = await db.select().from(rsvps).orderBy(rsvps.id);
       expect(line.map((r) => r.status)).toEqual(["going", "going"]);
       expect((await db.select().from(activityLog)).length).toBeGreaterThan(0);
+      expect(res.headers.get("x-request-id")).toBeTruthy();
       expect(dispatchWriteBack).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ eventKey: parent!.eventKey }),
-        undefined,
+        res.headers.get("x-request-id"),
       );
     });
 

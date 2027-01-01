@@ -3,7 +3,7 @@
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
 import { afterEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import {
   captureDiagnosticStream,
@@ -14,7 +14,7 @@ import {
 } from "./helpers/diagnostic-stream";
 import { addGuildMember, type JoinResult } from "../src/discord";
 import type { Env } from "../src/env";
-import type { EnvWithJoin } from "../src/join/route";
+import type { EnvWithJoin } from "../src/join/route-shared";
 import { finishJoin, liveBotAdd, type BotAdd } from "../src/join/service";
 import { createMemorySessionStore, hashToken, type Sql } from "../src/sessions";
 import { knownRoster } from "./helpers/known-roster";
@@ -27,6 +27,7 @@ const CLASSIFIED = [
   "joined",
   "already_member",
   "rate_limited",
+  "unauthorized",
   "forbidden",
   "provider_outage",
   "transport_failure",
@@ -118,11 +119,7 @@ describe("addGuildMember classifies failures by kind and status", () => {
       () => new Response(markerBody(50035), { status: 400 }),
       "failed",
     ],
-    [
-      "401 keeps the generic fallback",
-      () => new Response(markerBody(0), { status: 401 }),
-      "failed",
-    ],
+    ["401 rejected bot token", () => new Response(markerBody(0), { status: 401 }), "unauthorized"],
     [
       "404 keeps the generic fallback",
       () => new Response(markerBody(10004), { status: 404 }),
@@ -185,6 +182,7 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   it.each([
     [201, "joined"],
     [204, "already_member"],
+    [401, "unauthorized"],
     [403, "forbidden"],
     [429, "rate_limited"],
     [503, "provider_outage"],
@@ -217,7 +215,7 @@ describe("join journey seam: the classified result reaches finishJoin and degrad
   const botReturning = (result: string, requestId: string | null = null): BotAdd =>
     (async () => ({ result: result as JoinResult, requestId })) as BotAdd;
 
-  it.each(["forbidden", "provider_outage", "transport_failure", "failed"])(
+  it.each(["unauthorized", "forbidden", "provider_outage", "transport_failure", "failed"])(
     "finishJoin degrades (never throws, never signs in) on classified failure %s",
     async (classified) => {
       await expect(
@@ -343,6 +341,7 @@ describe("join callback handling: every classified failure degrades exactly like
   }
 
   it.each([
+    ["401 rejected bot token", markerPut(401)],
     ["403 forbidden (50001 body)", markerPut(403, 50001)],
     ["500 provider_outage", markerPut(500)],
     ["503 provider_outage", markerPut(503)],
@@ -437,11 +436,12 @@ describe("login callback handling: classified auto-join failures sign in as non-
         .split(";")[0]!
         .split("=")[1]!,
     );
-    // hono signs `token.signature`; the bearer token is the part before the dot.
+    // The signed cookie carries `token.signature`. Only the token is a bearer.
     return store.get(await hashToken(signed.split(".")[0]!));
   }
 
   it.each([
+    ["401 rejected bot token", markerPut(401), "unauthorized"],
     ["403 forbidden (50001 body)", markerPut(403, 50001), "forbidden"],
     ["429 rate_limited", markerPut(429), "rate_limited"],
     ["500 provider_outage", markerPut(500), "provider_outage"],

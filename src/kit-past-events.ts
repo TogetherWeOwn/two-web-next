@@ -18,6 +18,7 @@ import { resolveCalendarInput } from "./events/page-models.server";
 import { searchContext, type SearchSegment } from "./events/search-context";
 import { matchQuery } from "./events/search-log";
 import { fetchPublicReadGuard as kitPublicReadGuard } from "./events/routes-shared";
+import { decodeSinglePath } from "./http/path";
 import {
   durationSince,
   observePastArchiveRead,
@@ -45,9 +46,8 @@ export async function dispatchPastArchiveRequest(
   if (input.queryTooLong) return resolve();
   const limited = await guard(request, env, requestId);
   if (limited) return limited;
-  // Kit data requests still execute the read guard/load but their JSON payload
-  // is not the archive HTML. Kit documents never reuse Hono's cached shell.
-  const htmlRequest = url.pathname === "/events/past";
+  // Kit data requests run admission and load but cannot reuse HTML.
+  const htmlRequest = decodeSinglePath(url.pathname) === "/events/past";
   const page = normalizePastPage(Number.parseInt(url.searchParams.get("page") ?? "1", 10));
   const eligible =
     !(
@@ -75,8 +75,7 @@ export async function dispatchPastArchiveRequest(
         hit.cacheControl.replace(/max-age=\d+/, `max-age=${hit.maxAgeSeconds}`),
       );
       // The entry stores no content type and a string body defaults to
-      // text/plain; name the cached HTML exactly as Hono's c.html() does so
-      // repeat guests render the page instead of its source.
+      // text/plain. Set HTML explicitly on cache hits.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
       return new Response(hit.body, { status: hit.status, headers });

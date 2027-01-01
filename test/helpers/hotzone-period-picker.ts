@@ -4,15 +4,12 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
 import type { Env } from "../../src/env";
 import { emptyGrid } from "../../src/hotzones/aggregates";
-import { registerHotzoneRoutes } from "../../src/hotzones/routes";
 import { utcPeriodShortcuts } from "../../src/hotzones/season";
 import { collectImportedCss } from "./kit-imported-css";
 
 export const periodOrigin = "https://period.example.test";
-export type PeriodTwin = "Hono" | "Kit";
 type Rendered = { head: string; body: string };
 type KitEvent = {
   url: URL;
@@ -63,7 +60,6 @@ export const error = (status) => { page.status = status; return render(ErrorPage
     platform: "node",
     format: "esm",
     write: false,
-    tsconfigRaw: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "hono/jsx" } },
     nodePaths: [join(root, "web/node_modules"), join(root, "node_modules")],
     alias: { "#lib": join(root, "web/src/lib") },
     banner: {
@@ -145,12 +141,7 @@ export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, popul
   return { status: 200, html: documentHtml(rendered) };
 }
 
-export async function renderPeriodRequest(
-  twin: PeriodTwin,
-  path: string,
-  kit: PeriodKit,
-  now: Date,
-) {
+export async function renderPeriodRequest(path: string, kit: PeriodKit, now: Date) {
   const NativeDate = globalThis.Date;
   const nativeFetch = globalThis.fetch;
   const timestamp = now.getTime();
@@ -179,34 +170,23 @@ export async function renderPeriodRequest(
   try {
     let status = 200;
     let html: string;
-    if (twin === "Hono") {
-      const app = new Hono<{ Bindings: Env }>();
-      registerHotzoneRoutes(app);
-      const response = await app.request(path, {}, env);
-      status = response.status;
-      html = await response.text();
-      response.headers.forEach((value, key) => {
-        headers[key] = value;
-      });
-    } else {
-      kit.setEnv(env);
-      const url = new URL(path, periodOrigin);
-      const signal = url.pathname.split("/")[2] ?? "";
-      const event: KitEvent = {
-        url,
-        params: { signal },
-        locals: {},
-        setHeaders: (values) => Object.assign(headers, values),
-      };
-      try {
-        const data = await (signal ? kit.loadSignal(event) : kit.loadIndex(event));
-        html = documentHtml(signal ? kit.signal(data) : kit.index(data));
-      } catch (error) {
-        if (!(error && typeof error === "object" && "status" in error && error.status === 400))
-          throw error;
-        status = 400;
-        html = documentHtml(kit.error(status));
-      }
+    kit.setEnv(env);
+    const url = new URL(path, periodOrigin);
+    const signal = url.pathname.split("/")[2] ?? "";
+    const event: KitEvent = {
+      url,
+      params: { signal },
+      locals: {},
+      setHeaders: (values) => Object.assign(headers, values),
+    };
+    try {
+      const data = await (signal ? kit.loadSignal(event) : kit.loadIndex(event));
+      html = documentHtml(signal ? kit.signal(data) : kit.index(data));
+    } catch (error) {
+      if (!(error && typeof error === "object" && "status" in error && error.status === 400))
+        throw error;
+      status = 400;
+      html = documentHtml(kit.error(status));
     }
     assert.equal(fetches, 0, "No analytics, database or remote fixture requests");
     return { status, html, headers, dbTouches };

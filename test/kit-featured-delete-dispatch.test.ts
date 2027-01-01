@@ -18,8 +18,10 @@ it.each([
   { name: "wrong HTTP method", method: "DELETE" },
   { name: "old Admin action route id", routeId: "/admin/[...action]" },
   { name: "wrong Kit route id", routeId: "/[...path]" },
-  { name: "encoded action segment", routePath: "/admin/featured/42/%64elete" },
-  { name: "encoded ID", routePath: "/admin/featured/%34%32/delete" },
+  { name: "encoded action segment", routePath: "/admin/featured/42/%64elete", owned: true },
+  { name: "encoded ID", routePath: "/admin/featured/%34%32/delete", owned: true },
+  { name: "double-encoded action segment", routePath: "/admin/featured/42/%2564elete" },
+  { name: "double-encoded ID", routePath: "/admin/featured/%2534%32/delete" },
   { name: "trailing slash", routePath: path + "/" },
   { name: "Kit data request", isDataRequest: true },
   { name: "sibling create", routePath: "/admin/featured", routeId: "/admin/featured", owned: true },
@@ -38,7 +40,7 @@ it.each([
     body: new URLSearchParams(),
   });
   const hono = new Response(null, { status: 418 });
-  const honoFetch = vi.fn(async () => hono);
+  const resolveUnmatched = vi.fn(async () => hono);
   const sessionFor = vi.fn(async () => ({
     status: "authenticated" as const,
     session: { ...MODERATOR, avatar: null, moderator: false },
@@ -62,7 +64,7 @@ it.each([
           throw new Error("a non-moderator reached the form");
         },
       },
-      honoFetch,
+      resolveUnmatched,
       sessionFor,
       resolve,
     },
@@ -72,10 +74,10 @@ it.each([
     expect(response.status).toBe(403);
     expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(sessionFor).toHaveBeenCalledOnce();
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   } else {
     expect(response).toBe(hono);
-    expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
+    expect(resolveUnmatched).toHaveBeenCalledExactlyOnceWith(request);
     expect(sessionFor).not.toHaveBeenCalled();
   }
 });
@@ -117,11 +119,11 @@ it.each([
     await expect(runAdminForm()).rejects.toThrow("Kit action completed");
     return new Response(null, { status: 303 });
   });
-  const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
+  const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
   const deps = {
     appUrl: loopback,
     admin: { env, completeForm },
-    honoFetch,
+    resolveUnmatched,
     resolve,
     sessionFor: async () => ({
       status: "authenticated" as const,
@@ -166,5 +168,5 @@ it.each([
   expect(resolve).toHaveBeenCalledTimes(endpoint ? 3 : 1);
   expect(completeForm).toHaveBeenCalledTimes(endpoint ? 0 : 1);
   expect(throttleStore).toHaveBeenCalledTimes(3);
-  expect(honoFetch).not.toHaveBeenCalled();
+  expect(resolveUnmatched).not.toHaveBeenCalled();
 });

@@ -1,10 +1,11 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import app from "./app";
+import { htmlText } from "./helpers/html-text";
 import type { Env } from "../src/env";
-import { events } from "../src/db/admin-schema";
+import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import {
   JOIN_RESULT_COOKIE,
@@ -24,6 +25,9 @@ import {
   type MemberDataFixture,
 } from "./helpers/member-data-db";
 import { knownRoster } from "./helpers/known-roster";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures();
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -324,8 +328,8 @@ describe("url.intended (auth-gate bounce)", () => {
     );
     expect(landing.status).toBe(200);
     const html = await landing.text();
-    expect(html).toContain("couldn&#39;t add you to the Discord automatically");
-    expect(html).toContain("Join with an invite link instead");
+    expect(htmlText(html)).toContain("couldn't add you to the Discord automatically");
+    expect(html).toMatch(/href="\/join">Join with an invite link instead<\/a>/);
   });
 });
 
@@ -380,7 +384,9 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
     const first = await app.request("/", { headers: { cookie: sendJar(jar) } }, env);
     const html = await first.text();
     expect(html).toContain('data-testid="join-result"');
-    expect(html).toContain("You are in. Finish Discord&#39;s rules screening before you can post.");
+    expect(htmlText(html)).toContain(
+      "You are in. Finish Discord's rules screening before you can post.",
+    );
     expect(html).not.toContain('data-testid="notice"');
     const after = jarFrom(first, jar);
     expect(after[JOIN_RESULT_COOKIE]).toBeUndefined();
@@ -499,6 +505,82 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     });
   });
 
+  it("returns a member to the next game without reopening the old room or carrying over an answer", async () => {
+    const env = envFor(createMemorySessionStore());
+    const userId = "100000000000000042";
+    mockDiscord({ joinStatus: 204, userId });
+    await db.insert(users).values({ id: userId, username: "returning-player", member: true });
+    const previousKey = "01J0AABBCCDDEEFFGGHHMMNNPQ";
+    const [previous] = await db
+      .insert(events)
+      .values({
+        eventKey: previousKey,
+        title: "Previous squad",
+        status: "published",
+        startsAt: new Date("2020-01-05T20:00:00Z"),
+        endsAt: new Date("2020-01-05T22:00:00Z"),
+        recurrenceIndex: 1,
+        join_url: "https://meet.example.test/old-room",
+        join_instructions: "Use the old lobby.",
+      })
+      .returning();
+    await db
+      .update(events)
+      .set({
+        parentEventId: previous!.id,
+        recurrenceIndex: 2,
+        join_url: "https://meet.example.test/current-room",
+      })
+      .where(eq(events.eventKey, KEY));
+    const answer = { eventId: previous!.id, userId, status: "going" };
+    await db.insert(rsvps).values(answer);
+
+    const oldPath = `/e/${previousKey}`;
+    const old = await (await app.request(oldPath, {}, env)).text();
+    const next = old.match(/href="([^"]+)">Next one:/)?.[1];
+    expect(next).toBe(`/e/${KEY}`);
+    const markdown = await (await app.request(`${oldPath}.md`, {}, env)).text();
+    expect.soft(markdown).toContain("- Status: past");
+    for (const page of [old, markdown]) {
+      expect.soft(page).not.toContain("old-room");
+      expect.soft(page).not.toContain("Use the old lobby.");
+    }
+
+    const guest = await (await app.request(next!, {}, env)).text();
+    const login = guest.match(/href="([^"]+)">Log in with Discord<\/a>/)?.[1];
+    expect(login).toBe(`/auth/discord?next=${encodeURIComponent(next!)}`);
+    const start = await startLogin(env, new URL(login!, APP_URL).search);
+    const callback = await finishLogin(env, start.state, start.jar);
+    expect(callback.headers.get("location")).toBe(next);
+    const cookie = sendJar(jarFrom(callback, start.jar));
+    const current = await app.request(next!, { headers: { cookie } }, env);
+    const html = await current.text();
+    expect(html).toContain('href="https://meet.example.test/current-room"');
+    expect(html).toContain('data-testid="rsvp-going"');
+    expect(await db.select().from(rsvps)).toMatchObject([answer]);
+  });
+
+  it("expires the cached joining link when the game ends", async () => {
+    const env = envFor(createMemorySessionStore());
+    const room = "https://meet.example.test/current-room";
+    await db.update(events).set({ join_url: room }).where(eq(events.eventKey, KEY));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2099-11-04T21:59:30Z"));
+      const live = await app.request(`/e/${KEY}.md`, {}, env);
+      expect(await live.text()).toContain(room);
+      expect(live.headers.get("cache-control")).toBe("public, max-age=30");
+      vi.setSystemTime(new Date("2099-11-04T22:00:00Z"));
+      for (const path of [`/e/${KEY}`, `/e/${KEY}.md`]) {
+        const ended = await app.request(path, {}, env);
+        expect(ended.status).toBe(200);
+        expect(await ended.text()).not.toContain(room);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("event page shows guests the join pitch carrying this page as next", async () => {
     const { env } = { env: envFor(createMemorySessionStore()) };
     const res = await app.request(`/e/${KEY}`, {}, env);
@@ -507,8 +589,8 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(res.headers.get("vary")?.toLowerCase()).toContain("cookie");
     const html = await res.text();
     expect(html).toContain('data-testid="event-join-pitch"');
-    expect(html).toContain(
-      "Game nights get posted here first. Join the Discord and you&#39;ll see them before they land on this page.",
+    expect(htmlText(html)).toContain(
+      "Game nights get posted here first. Join the Discord and you'll see them before they land on this page.",
     );
     expect(html).toContain(`href="/join?next=%2Fe%2F${KEY}" data-testid="discord-join"`);
   });
@@ -601,15 +683,27 @@ describe.skipIf(!process.env.DATABASE_URL)("event CTAs + profile banner (agent-t
     expect(await second.text()).not.toContain('data-testid="join-result"');
   });
 
-  it("a cancelled event never touches the session and is never cacheable", async () => {
+  it("a cancelled event never renews the session and is never cacheable", async () => {
     await db.update(events).set({ status: "cancelled" }).where(eq(events.eventKey, KEY));
     const store = createMemorySessionStore();
     const cookie = await sessionCookie(store, { userId: "420000000000000042", member: true });
     const res = await app.request(`/e/${KEY}`, { headers: { cookie } }, envFor(store));
     expect(res.status).toBe(410);
-    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-two_session="))).toBe(false);
+    expect(res.headers.getSetCookie()).toEqual([]);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("vary")?.toLowerCase()).toContain("cookie");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const guest = await app.request(`/e/${KEY}`, {}, envFor(store));
+    expect(guest.status).toBe(410);
+    const signedIn = await res.text();
+    const publicHtml = await guest.text();
+    expect(signedIn).toContain('href="/profile">420000000000000042</a>');
+    expect(signedIn).toContain('action="/logout"');
+    expect(publicHtml).not.toContain("420000000000000042");
+    expect(publicHtml).not.toContain('action="/logout"');
+    expect(publicHtml).toContain('href="/join">Join</a>');
+    const outsideHeader = (html: string) => html.split(/<header\b[^>]*>[\s\S]*?<\/header>/);
+    expect(outsideHeader(signedIn)).toHaveLength(2);
+    expect(outsideHeader(signedIn)).toEqual(outsideHeader(publicHtml));
   });
 
   it("a cancelled event still renders 410 when the session store is down", async () => {

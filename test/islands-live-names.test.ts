@@ -17,9 +17,13 @@ afterEach(() => {
 
 /** An open page with one live part, whose site and socket the test controls. */
 function openPage(path: string, shown: Answer) {
-  const site = { answer: { ...shown } as Answer | Failure, reads: 0 };
+  const site = {
+    answer: { ...shown } as Answer | Failure,
+    reads: 0,
+    waiting: undefined as Promise<void> | undefined,
+  };
   const loadedAt = performance.now();
-  const sockets: { message?: (event: { data: string }) => void }[] = [];
+  const sockets: { message?: (event: { data: string }) => void; disconnect?: () => void }[] = [];
   const part = (page: Answer) => ({
     dataset: { live: "voice" },
     isConnected: true,
@@ -41,7 +45,9 @@ function openPage(path: string, shown: Answer) {
 
   async function fetch(_url: string, { signal }: { signal: AbortSignal }) {
     site.reads += 1;
-    const { answer } = site;
+    const { answer, waiting } = site;
+    site.waiting = undefined;
+    if (waiting) await waiting;
     if (answer === "offline") throw new TypeError("Failed to fetch");
     if (answer === "silence")
       return new Promise((_, reject) =>
@@ -93,8 +99,10 @@ function openPage(path: string, shown: Answer) {
           sockets.push(this);
         }
         message?: (event: { data: string }) => void;
+        disconnect?: () => void;
         addEventListener(type: string, listener: () => void) {
           if (type === "message") this.message = listener;
+          if (type === "close") this.disconnect = listener;
         }
         close() {}
       },
@@ -108,6 +116,7 @@ function openPage(path: string, shown: Answer) {
     shown,
     site,
     hear,
+    disconnect: () => sockets.at(-1)!.disconnect!(),
     /** Time passes while the bot posts every 10 seconds and nothing changes. */
     async quiet(ms: number, rev: string) {
       for (let passed = 0; passed < ms; passed += 10_000) {
@@ -141,6 +150,49 @@ describe.each(["/", "/e/night"])("names on an open page at %s", (path) => {
     site.answer = { names: ["bo"], count: 2 };
     await quiet(40_000, "r1");
     expect(shown).toEqual({ names: ["bo"], count: 2 });
+  });
+
+  it("catches up on a reconnect and coalesces duplicates of the same revision", async () => {
+    const { shown, site, hear, disconnect } = openPage(path, { names: ["ana", "bo"], count: 2 });
+    disconnect();
+    site.answer = { names: ["bo"], count: 2 };
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(site.reads).toBe(0);
+    hear("r2");
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(8_000);
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown.names).toEqual(["bo"]);
+    expect(site.reads).toBe(1);
+  });
+
+  it("does not restore names from a response overtaken by a newer revision", async () => {
+    const { shown, site, hear } = openPage(path, { names: [], count: 1 });
+    let releaseOlder!: () => void;
+    site.waiting = new Promise((resolve) => {
+      releaseOlder = resolve;
+    });
+    site.answer = { names: ["ana"], count: 2 };
+    hear("r2");
+    await vi.advanceTimersByTimeAsync(0);
+    let releaseNewer!: () => void;
+    site.waiting = new Promise((resolve) => {
+      releaseNewer = resolve;
+    });
+    site.answer = { names: [], count: 3 };
+    hear("r3");
+    releaseOlder();
+    try {
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(shown).toEqual({ names: [], count: 1 });
+    } finally {
+      releaseNewer();
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown).toEqual({ names: [], count: 3 });
+    expect(site.reads).toBe(2);
   });
 
   it("leave within 40 seconds when the page hears nothing and cannot read", async () => {

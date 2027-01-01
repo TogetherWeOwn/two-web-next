@@ -3,13 +3,11 @@
 // route-inventory: POST /admin/featured
 // route-inventory: GET /admin
 import { readFileSync } from "node:fs";
-import { Hono } from "hono";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
-import production from "../src/index";
-import { adminApp } from "../src/admin/routes";
+import production from "./app";
+import { adminApp } from "./helpers/admin-app";
 import { safeNext } from "../src/join/service";
-import { sameOrigin } from "../src/same-origin";
 import { ADMIN_SESSION_EXPIRED_COPY, ADMIN_SESSION_EXPIRED_TESTID } from "../src/islands/contracts";
 import type { Env } from "../src/env";
 import { EXPIRED_WRITE_COOKIE } from "../src/write-recovery";
@@ -72,9 +70,7 @@ const untouchedDb = () =>
   );
 
 function mountedApp(store: SessionStore) {
-  const app = new Hono<{ Bindings: Env }>();
-  app.use("*", sameOrigin);
-  app.route("/admin", adminApp({ sessionStore: store, db: untouchedDb() as never }));
+  const app = adminApp({ sessionStore: store, db: untouchedDb() as never });
   const request = (path: string, init?: RequestInit) =>
     app.request(new URL(path, APP_URL), init, env);
   return { request };
@@ -172,6 +168,7 @@ describe("expired admin writes recover instead of 403ing", () => {
     });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
+      request_id: res.headers.get("x-request-id"),
       error: "unauthenticated",
       recovery: "/auth/recover?next=%2Fadmin%2Fevents%2Fabc",
     });
@@ -203,7 +200,7 @@ describe("expired admin writes recover instead of 403ing", () => {
       username: "mod",
       moderator: true,
     });
-    const live = await mountedApp(store).request("/admin/events", {
+    const live = await appWithStore(store).request("/admin/events", {
       method: "POST",
       headers: {
         cookie: mod.cookie,

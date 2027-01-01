@@ -65,7 +65,7 @@ const createResolve = () => async () =>
 const depsFor = (overrides: Partial<HookDispatchDeps> = {}): HookDispatchDeps => ({
   appUrl: APP_URL,
   featuredImageHosts: "",
-  honoFetch: vi.fn(async () => new Response("hono")),
+  resolveUnmatched: vi.fn(async () => new Response("unmatched")),
   resolve: createResolve(),
   manifest: createManifest(),
   sessionFor: vi.fn(async () => localsFor("authenticated", MOD_ID)),
@@ -105,21 +105,22 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
         },
       }),
     );
-    expect(await res.text()).toBe("hono");
+    expect(await res.text()).toBe("unmatched");
     expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
   });
 
-  it("GET /admin/events/create legacy alias stays Hono-owned", async () => {
+  it("gates the old create bookmark even when the route ID is for the new form", async () => {
     const request = new Request(`${APP_URL}/admin/events/create`, {
       method: "GET",
       headers: { host: "next.example.test" },
     });
     const res = await dispatchHookRequest(
       { request, url: new URL(request.url), route: { id: "/admin/events/new" } },
-      depsFor(),
+      depsFor({ publicEnv: baseEnv, notFoundPage: async () => "not found" }),
     );
-    expect(await res.text()).toBe("hono");
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBeNull();
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/auth/discord");
+    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   });
 });
 
@@ -134,7 +135,7 @@ describe("Kit admin event submissions", () => {
         method: "POST",
         headers: { origin: appUrl },
       });
-      const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
+      const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
       const sessionFor = vi.fn(async () => localsFor("authenticated", "100000000000000222"));
       const response = await dispatchHookRequest(
         { request, url: new URL(request.url), route: { id: path } },
@@ -146,13 +147,13 @@ describe("Kit admin event submissions", () => {
               throw new Error("A non-moderator reached the form");
             },
           },
-          honoFetch,
+          resolveUnmatched,
           sessionFor,
         }),
       );
       expect(response.status).toBe(403);
       expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-      expect(honoFetch).not.toHaveBeenCalled();
+      expect(resolveUnmatched).not.toHaveBeenCalled();
       expect(sessionFor).toHaveBeenCalledOnce();
     },
   );
@@ -226,8 +227,13 @@ describe("Kit admin event submissions", () => {
       await expect(runAdminForm()).rejects.toThrow("Kit action completed");
       return new Response(null, { status: 303 });
     });
-    const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
-    const deps = depsFor({ appUrl: loopback, admin: { env, completeForm }, honoFetch, resolve });
+    const resolveUnmatched = vi.fn(async () => new Response(null, { status: 418 }));
+    const deps = depsFor({
+      appUrl: loopback,
+      admin: { env, completeForm },
+      resolveUnmatched,
+      resolve,
+    });
     const submit = (request: Request) =>
       dispatchHookRequest({ request, url: new URL(request.url), route: { id } }, deps);
 
@@ -256,6 +262,6 @@ describe("Kit admin event submissions", () => {
     expect(resolve).toHaveBeenCalledTimes(binding === "endpoint" ? 3 : actionCalls);
     expect(completeForm).toHaveBeenCalledTimes(actionCalls);
     expect(throttleStore).toHaveBeenCalledTimes(3);
-    expect(honoFetch).not.toHaveBeenCalled();
+    expect(resolveUnmatched).not.toHaveBeenCalled();
   });
 });

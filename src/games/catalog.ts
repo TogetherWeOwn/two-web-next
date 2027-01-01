@@ -1,20 +1,21 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { dbFor } from "../admin/db";
 import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
 import { isGamesFilterLabel } from "./browse-filters";
-import { type CommunityCounts, communityCounts } from "./community-counts";
+import { type CommunityCounts, communityCountsAt } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
 import { gameRankDisplay, gameRankSnapshot, type ScopedRankRow } from "./rank-display";
 import { breakSqlVerbs } from "./sql-verbs";
 import { logFailure, type SteamStoreExtras } from "./store-extras";
-import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
+import { type SteamPopularity, steamPopularityAt } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
-const CATALOG_OFFER_LIMIT = sql.raw("100");
+export const CATALOG_OFFER_LIMIT = 100;
+const offerLimit = sql.raw(String(CATALOG_OFFER_LIMIT));
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
@@ -23,6 +24,7 @@ export async function catalogDb(env: Env): Promise<Db> {
 }
 
 type CatalogGameOptions = {
+  includeCommunityCounts?: boolean;
   includeOffers?: boolean;
   countView?: boolean;
   includeSteamStore?: boolean;
@@ -35,11 +37,17 @@ function igdbGameUrl(value: unknown): string | undefined {
   return slug ? `https://www.igdb.com/games/${slug}` : undefined;
 }
 
+// The events read can start this transaction before the catalog sees a newly committed price.
+const catalogTime = sql`statement_timestamp()`;
+const communityCounts = communityCountsAt(catalogTime);
+const steamPopularity = steamPopularityAt(catalogTime);
+
 export async function loadCatalogGame(
-  db: Db,
+  db: Pick<Db, "execute">,
   slug: string,
   background: (work: Promise<unknown>) => void,
   {
+    includeCommunityCounts = true,
     includeOffers,
     countView,
     includeSteamStore = false,
@@ -67,11 +75,12 @@ export async function loadCatalogGame(
       ranks: ScopedRankRow[] | null;
     }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
-      (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
+      (details IS NULL OR stale_at <= ${catalogTime}) AS stale,
+      ${includeCommunityCounts ? communityCounts : sql`NULL`} AS community,
       ${steamPopularity} AS steam_popularity,
-      ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
+      ${includeOffers ? catalogOffers : sql`NULL`} AS offers,
       ${relatedGames} AS related,
-      ${rankScope ? gameRankSnapshot(rankScope === "community") : sql`NULL`} AS ranks,
+      ${rankScope ? gameRankSnapshot(rankScope === "community", catalogTime) : sql`NULL`} AS ranks,
       ${steam ? steamStoreDetails : sql`NULL`} AS steam_store
     FROM games game WHERE slug = ${slug} AND allowlisted`);
   const [game] = await read(includeSteamStore).catch((failure) => {
@@ -84,7 +93,7 @@ export async function loadCatalogGame(
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
-      AND allowlisted AND (details IS NULL OR stale_at <= now())
+      AND allowlisted AND (details IS NULL OR stale_at <= statement_timestamp())
       ON CONFLICT DO NOTHING`),
     );
   }
@@ -182,11 +191,12 @@ const liveStore = sql`s.enabled
   AND (s.store_key <> 'indiegala' OR (s.link_method = 'param' AND s.param_name = 'ref'
     AND s.affiliate_tag IS NOT NULL))`;
 
-const currentOffer = sql`d.observed_at <= now() AND d.valid_until > now()
+const currentOfferAt = (at: SQL) => sql`d.observed_at <= ${at} AND d.valid_until > ${at}
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
     OR s.link_method = 'network_template')`;
 
-export const liveOffer = sql`${liveStore} AND ${currentOffer}`;
+const liveOfferAt = (at: SQL) => sql`${liveStore} AND ${currentOfferAt(at)}`;
+export const liveOffer = liveOfferAt(sql`statement_timestamp()`);
 
 const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 
@@ -203,37 +213,46 @@ const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
 const storeOfferOrder = sql`g.name, d.id`;
 
 function offerQuery(
-  filter: ReturnType<typeof sql>,
-  order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
-  fields = offerColumns,
+  filter: SQL,
+  {
+    at = sql`statement_timestamp()`,
+    order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
+    fields = offerColumns,
+    offset = 0,
+  } = {},
 ) {
   return sql`
     SELECT ${fields}
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
-    WHERE ${publishedOfferGame} AND ${liveOffer} AND ${filter}
+    WHERE ${publishedOfferGame} AND ${liveOfferAt(at)} AND ${filter}
     ORDER BY ${order}
-    LIMIT ${CATALOG_OFFER_LIMIT}`;
+    LIMIT ${offerLimit}${offset ? sql` OFFSET ${offset}` : sql.empty()}`;
 }
 
-function hubOfferQuery(filter: ReturnType<typeof sql>) {
+const catalogOffers = sql`(SELECT json_agg(offer)
+  FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`, { at: catalogTime })}) offer)`;
+
+function hubOfferQuery(filter: SQL, offset: number, at: SQL, fields: SQL) {
+  // Each store can contribute every row through the end of the requested hub page.
+  const storeLimit = offset ? sql`${offset + CATALOG_OFFER_LIMIT}` : offerLimit;
   return sql`
     SELECT offer.*
     FROM store_affiliate_configs s
     CROSS JOIN LATERAL (
-      SELECT ${offerColumns}
+      SELECT ${fields}
       FROM game_deals d JOIN games g USING (igdb_id)
-      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${filter}
+      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOfferAt(at)} AND ${filter}
       ORDER BY ${storeOfferOrder}
-      LIMIT ${CATALOG_OFFER_LIMIT}
+      LIMIT ${storeLimit}
     ) offer
     WHERE ${liveStore}
     ORDER BY row_number() OVER (PARTITION BY offer."storeKey" ORDER BY offer.game, offer.id), offer."storeKey"
-    LIMIT ${CATALOG_OFFER_LIMIT}`;
+    LIMIT ${offerLimit}${offset ? sql` OFFSET ${offset}` : sql.empty()}`;
 }
 
 export function gameCardOffers(gameId: ReturnType<typeof sql>) {
   return sql`(SELECT json_agg(offer)
-    FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, undefined, cardOfferFields)}) offer WHERE currency = 'USD')`;
+    FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, { fields: cardOfferFields })}) offer WHERE currency = 'USD')`;
 }
 
 export function lowestVerifiedUsdPrice(offers: readonly CardOffer[] | null) {
@@ -288,8 +307,59 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
-  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, storeOfferOrder);
+function storeDealsQuery(
+  storeKey: SQL,
+  deals = saleOffer,
+  options: Parameters<typeof offerQuery>[1] = {},
+) {
+  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, {
+    ...options,
+    order: storeOfferOrder,
+  });
+}
+
+export type DealsCursor = { offset: number; at: string };
+
+export async function loadCatalogDealsPage(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+  maxUsdCents?: number,
+  lowOnly = false,
+  cursor?: DealsCursor,
+) {
+  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
+    throw new TypeError("A USD price ceiling requires an all-store deals query");
+  }
+  const price = freeOnly ? sql`d.price_minor = 0` : saleOffer;
+  const deals = lowOnly ? sql`${price} AND d.is_historical_low` : price;
+  // Keep the first statement's cutoff (including PostgreSQL microseconds) so expiry
+  // between quote batches cannot move an unseen offer ahead of the offset.
+  const offset = cursor?.offset ?? 0;
+  const at = cursor ? sql`${cursor.at}::timestamptz` : catalogTime;
+  const fields = sql`${offerColumns}, ${at}::text AS "pageAt"`;
+  const options = { at, fields, offset };
+  const query = slug
+    ? offerQuery(sql`g.slug = ${slug}`, options)
+    : store
+      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals, options)
+      : hubOfferQuery(
+          maxUsdCents === undefined
+            ? deals
+            : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`,
+          offset,
+          at,
+          fields,
+        );
+  const rows = await db.execute<Offer & { pageAt: string }>(query);
+  return {
+    deals: rows.flatMap(renderOffer),
+    next:
+      rows.length === CATALOG_OFFER_LIMIT
+        ? { offset: offset + CATALOG_OFFER_LIMIT, at: rows[0]!.pageAt }
+        : null,
+  };
 }
 
 export async function loadCatalogDeals(
@@ -298,21 +368,10 @@ export async function loadCatalogDeals(
   store?: DealStoreSlug,
   freeOnly = false,
   maxUsdCents?: number,
+  lowOnly = false,
 ) {
-  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
-    throw new TypeError("A USD price ceiling requires an all-store deals query");
-  }
-  const deals = freeOnly ? sql`d.price_minor = 0` : saleOffer;
-  const query = slug
-    ? offerQuery(sql`g.slug = ${slug}`)
-    : store
-      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals)
-      : hubOfferQuery(
-          maxUsdCents === undefined
-            ? deals
-            : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`,
-        );
-  return (await db.execute<Offer>(query)).flatMap(renderOffer);
+  const page = await loadCatalogDealsPage(db, slug, store, freeOnly, maxUsdCents, lowOnly);
+  return page.deals;
 }
 
 /**

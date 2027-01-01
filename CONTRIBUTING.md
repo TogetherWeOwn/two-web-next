@@ -36,7 +36,8 @@ A maintainer can ask you to open a PR that is not a bug fix. Link the request.
 <a id="vouched-features"></a>
 
 Vouched contributors in [.github/VOUCHED.td](.github/VOUCHED.td) can also open a small, focused
-feature PR without a request. Everything else on the list above is still closed: large rewrites, new dependencies, new sign-in providers, changes to the Hono pages that Kit replaces, and changes to the deploy pipeline.
+feature PR without a request. This exception excludes large rewrites, new dependencies, new sign-in
+providers, reintroducing Hono page renderers and changes to the deploy pipeline.
 
 You can have 3 of these feature PRs open. A fourth is closed. Get one merged or closed, then open it
 again. Bug fix PRs do not count.
@@ -74,8 +75,8 @@ days with no activity, it is closed.
 Vouched contributors in [.github/VOUCHED.td](.github/VOUCHED.td) are exempt from this rule and from
 the open PR limit. The [feature PR limit](#vouched-features) still applies to them.
 
-Every merge to `main` deploys production with no approval after the merge, so a PR must be ready to
-ship when it merges. A migration must be safe for the version still serving, and `Check` fails one that
+A merge to `main` changes nothing in production, but the next deploy ships everything on `main`, so a
+PR must be ready to ship when it merges. A migration must be safe for the version still serving, and `Check` fails one that
 drops or renames a table or column or adds a `NOT NULL` column without a default.
 
 ## Bans

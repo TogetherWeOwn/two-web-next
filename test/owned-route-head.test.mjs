@@ -10,7 +10,7 @@ const ORIGIN = "http://127.0.0.1:8787";
 const setup = vi.hoisted(() => ({ vars: {}, flags: false, manifest: undefined }));
 
 vi.mock("cloudflare:workers", () => {
-  const flag = /^KIT_ROUTE_|^KIT_PARITY_FIXTURE_|_ENABLED$/;
+  const flag = /^KIT_PARITY_FIXTURE_|_ENABLED$/;
   return {
     env: new Proxy(
       {},
@@ -69,10 +69,9 @@ const routes = new Map(routeIds.map((id) => [examplePath(id), id]));
 for (const entry of ROUTE_MANIFEST)
   if (!entry.path.includes(":")) routes.set(entry.path, routeIdOf(entry));
 
-// Kit renders these for GET only. HEAD goes to Hono, which refuses each actor with its own status.
+// Kit renders these for GET only. HEAD receives a refusal based on the actor.
 const GET_ONLY = {
   "/admin/attendance": { guest: 302, member: 403, moderator: 404 },
-  "/admin/queue/failed/[id]/preview": { guest: 404, member: 404, moderator: 404 },
 };
 const CATALOG = routeIds.filter((id) => /^\/(?:games|deals)/.test(id));
 

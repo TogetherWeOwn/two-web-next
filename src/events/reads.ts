@@ -162,20 +162,47 @@ export function normalizeUpcomingPage(page: number): number {
     : 1;
 }
 
+function upcomingCondition(now: Date, opts: CalendarReadOpts) {
+  return and(calendarVisible(opts), finiteEventWindow, notPastEventStatus, gte(events.endsAt, now));
+}
+
+/** Match page one's zone sample without loading cards or RSVP counts again. */
+export async function firstUpcomingZones(db: Db, now: Date, opts: CalendarReadOpts) {
+  const rows = await db
+    .select({ timezone: events.timezone, startsAt: events.startsAt, endsAt: events.endsAt })
+    .from(events)
+    .where(upcomingCondition(now, opts))
+    .orderBy(asc(events.startsAt), asc(events.id))
+    .limit(EVENTS_UPCOMING_PAGE_SIZE);
+  return rows.filter(isRenderableEventWindow).map((row) => row.timezone);
+}
+
+/** A Discord jump belongs with the last saved start at or before it.
+ * Match the millisecond precision of the Date values used by mergeCalendarRows. */
+export async function pageForDiscordStart(db: Db, start: Date, now: Date, opts: CalendarReadOpts) {
+  const [before] = await db
+    .select({ n: count() })
+    .from(events)
+    .where(and(upcomingCondition(now, opts), lt(events.startsAt, new Date(start.getTime() + 1))));
+  return Math.max(1, Math.ceil(Number(before?.n ?? 0) / EVENTS_UPCOMING_PAGE_SIZE));
+}
+
 /** Upcoming = visible, never explicitly past, finite boundaries and not yet ended, soonest first (legacy `upcoming()`). Equal starts break ties by id for a deterministic total order. Paged like the past archive: one page of full rows, so the read, the RSVP aggregate and the rendered HTML stay bounded no matter how many future events exist. A page past the end renders empty (with an out-of-range note) instead of clamping, exactly like `listPast`. */
 export async function listUpcoming(
   db: Db,
   now = new Date(),
   opts: CalendarReadOpts = {},
   page = 1,
-): Promise<{ rows: PublicEvent[]; hasMore: boolean; totalPages: number; total: number }> {
+): Promise<{
+  rows: PublicEvent[];
+  hasMore: boolean;
+  totalPages: number;
+  total: number;
+  firstStart?: Date;
+  nextPageStart?: Date;
+}> {
   page = normalizeUpcomingPage(page);
-  const visible = and(
-    calendarVisible(opts),
-    finiteEventWindow,
-    notPastEventStatus,
-    gte(events.endsAt, now),
-  );
+  const visible = upcomingCondition(now, opts);
   // A drizzle builder runs again on every `then`, so each call awaits it once.
   const pageRows = async () =>
     await db
@@ -199,6 +226,8 @@ export async function listUpcoming(
       rows.slice(0, EVENTS_UPCOMING_PAGE_SIZE).filter(isRenderableEventWindow),
     ),
     hasMore: rows.length > EVENTS_UPCOMING_PAGE_SIZE,
+    firstStart: rows[0]?.startsAt,
+    nextPageStart: rows[EVENTS_UPCOMING_PAGE_SIZE]?.startsAt,
     totalPages,
     total: n,
   };
@@ -275,7 +304,6 @@ export async function listUpcomingForMonth(
         calendarVisible(opts),
         finiteEventWindow,
         notPastEventStatus,
-        ne(events.status, "cancelled"),
         gte(events.endsAt, now),
         lt(events.startsAt, to),
         gt(events.endsAt, from),
@@ -329,11 +357,16 @@ export const HOME_EVENTS_DEADLINE_MS = 1000;
 export const HOME_EVENTS_DB_TIMEOUT_MS = 400;
 export const HOME_DISCORD_TIMEOUT_MS = 700;
 
-export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEvent[]> {
+export async function listHomeUpcoming(
+  db: Db,
+  now = new Date(),
+  onSelect?: () => void,
+): Promise<HomeEvent[]> {
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('lock_timeout', ${`${HOME_EVENTS_DB_TIMEOUT_MS}ms`}, true), set_config('statement_timeout', ${`${HOME_EVENTS_DB_TIMEOUT_MS}ms`}, true)`,
     );
+    onSelect?.();
     const rows = await tx
       .select()
       .from(events)
@@ -506,13 +539,14 @@ export async function loadHomeUpcomingMerged(
   getDiscordSource: () => DiscordEventsSource,
   now = new Date(),
   requestId?: string,
+  onSelect?: () => void,
 ): Promise<HomeUpcomingMerged> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const read: Promise<HomeUpcomingMerged> = (async () => {
     const db = await openDb();
     if (!db) return { items: [], unavailable: true, discordFailed: false };
     const discord = getDiscordSource();
-    const canonicalPromise = listHomeUpcoming(db, now);
+    const canonicalPromise = listHomeUpcoming(db, now, onSelect);
     const pastZonesPromise = Promise.resolve()
       .then(openDb)
       .then((pastDb) => (pastDb ? listHomePastTimezones(pastDb, now) : []))

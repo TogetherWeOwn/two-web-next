@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
-import type { Env } from "../../src/env";
 import { RULES } from "../../src/rules-content";
-import { registerStaticLeaves } from "../../src/static-leaves";
 
 export const RULE_ORIGIN = "https://rules.example.test";
 export const RULE_COPY = [
@@ -34,7 +31,6 @@ export const RULE_COPY = [
 ] as const;
 export const LONG_RULE_LABEL =
   "Respect every person sharing this room, including newcomers joining a very long conversation";
-export type RulesRenderer = "Hono" | "Kit";
 export type RuleRows = typeof RULES;
 
 type RenderedRules = { html: string; headers: Record<string, string>; status: number };
@@ -130,45 +126,14 @@ export async function renderPage(rules, stamp) {
   const modules = Object.keys(result.metafile.inputs).filter(
     (path) => !path.includes("node_modules/"),
   );
-  const app = new Hono<{ Bindings: Env }>();
-  registerStaticLeaves(app);
   return {
     modules,
     csr: kit.csr,
     async render(
-      renderer: RulesRenderer,
       rows: RuleRows = RULES,
       stamp: string | undefined = "2026-09-01",
     ): Promise<RenderedRules> {
-      if (renderer === "Kit") {
-        return kit.renderPage(rows, stamp);
-      }
-      const original = [...RULES];
-      try {
-        RULES.splice(0, RULES.length, ...rows);
-        const bindings = new Proxy(
-          { APP_URL: RULE_ORIGIN, RULES_LAST_UPDATED: stamp },
-          {
-            get(target, key) {
-              if (!(key in target))
-                throw new Error(`Unexpected rules binding read: ${String(key)}`);
-              return target[key as keyof typeof target];
-            },
-          },
-        ) as Env;
-        const response = await app.request(
-          `${RULE_ORIGIN}/rules`,
-          { headers: { cookie: "session=untrusted-visitor" } },
-          bindings,
-        );
-        return {
-          html: await response.text(),
-          headers: Object.fromEntries(response.headers),
-          status: response.status,
-        };
-      } finally {
-        RULES.splice(0, RULES.length, ...original);
-      }
+      return kit.renderPage(rows, stamp);
     },
     close() {
       rmSync(scratch, { recursive: true, force: true });

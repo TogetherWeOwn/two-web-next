@@ -100,7 +100,8 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     key and its origin, put the same way with `--env production`. Follow
     [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
     for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
-    with `--env production` to stop delivery. Production Jobs leaves automatic
+    with `env.production.vars` and `--env production` to stop delivery. Deleting
+    `DISCORD_BOT_TOKEN` stops Discord only. Production Jobs leaves automatic
     Workers Traces disabled. Discord member and DM channel IDs appear in URL
     paths, so query-string redaction alone cannot protect them in fetch spans.
 
@@ -357,7 +358,7 @@ exits 0 and delivery is resumed.
 ## Rollback (restores ownership once)
 
 Rolling back a Worker version never restores queue-side consumers or trigger
-schedules: `wrangler rollback` only changes which version is active. Move
+schedules: `scripts/rollback.sh` only changes which version is active. Move
 both back explicitly. The jobs production Worker has no prior application
 version on its first transfer, so there is no jobs version to roll back to —
 detach it instead.
@@ -405,9 +406,9 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
 trigger kind without touching the apex.
 
-Jobs deploys with every merge to `main`, after the
+Jobs deploys with every production deploy, after the
 [release gate](operations/03_release.md#production-release-gate). `deploy-production.yml`
-deploys it last. When the merge changes Jobs, record the run and the Jobs version before
+deploys it last. When the deploy changes Jobs, record the run and the Jobs version before
 and after, and watch Jobs and Web health for at least 30 minutes. The inputs named below belonged to
 `production-jobs-release.yml`, which was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 
@@ -418,6 +419,8 @@ uploaded version. Check the sponsored redirect before enabling IndieGala and
 record the offer and Worker allocation in the release task.
 
 Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
-For rollback, verify schema and retention compatibility. Pass the previous UUID as
-`rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.
+For rollback, verify schema and retention compatibility and run
+`scripts/rollback.sh production jobs <version-id>`, which checks stored price alerts.
+The removed workflow took the previous UUID as `rollback_version`, its commit as
+`sha`, and the serving UUID as `expected_version`.
 Confirm the restored observability and tail settings and repeat the health watch.

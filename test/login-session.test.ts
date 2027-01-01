@@ -1,7 +1,5 @@
-import { Hono } from "hono";
-import { generateSignedCookie } from "hono/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
-import { issueSession } from "../src/auth/session-hooks";
 import type { Env } from "../src/env";
 import { AUTH_STATUS_COOKIE } from "../src/http/auth-status";
 import { issueLoginSession } from "../src/http/login-session";
@@ -17,7 +15,7 @@ import {
 
 const SECRET = "login-session-test-secret";
 const env = { SESSION_SECRET: SECRET } as Env;
-const honoOptions = {
+const cookieOptions = {
   path: "/",
   secure: true,
   httpOnly: true,
@@ -49,15 +47,15 @@ async function issue(store: SessionStore, row: DbSessionRow, cookie?: string) {
 }
 
 describe("issueLoginSession", () => {
-  it("emits session then auth-status cookies byte-equal to Hono's signed cookies", async () => {
+  it("emits session then auth-status cookies with the signed wire format", async () => {
     const store = createMemorySessionStore();
     const { lines, status, token } = await issue(store, rowFor("1001"));
     const statusKey = await store.statusHash(await hashToken(token));
     expect(status).toBe(true);
     expect(statusKey).toBeTruthy();
     expect(lines).toEqual([
-      await generateSignedCookie(SESSION_COOKIE, token, SECRET, honoOptions),
-      await generateSignedCookie(AUTH_STATUS_COOKIE, statusKey as string, SECRET, honoOptions),
+      await serializeSigned(SESSION_COOKIE, token, SECRET, cookieOptions),
+      await serializeSigned(AUTH_STATUS_COOKIE, statusKey as string, SECRET, cookieOptions),
     ]);
     expect(await store.get(await hashToken(token))).toMatchObject({ userId: "1001" });
   });
@@ -79,7 +77,7 @@ describe("issueLoginSession", () => {
     expect(await store.get(await hashToken(next.token))).toMatchObject({ userId: "3002" });
   });
 
-  it("honours a quoted first pair, as Hono does", async () => {
+  it("honours a quoted first pair", async () => {
     const store = createMemorySessionStore();
     const prior = await issue(store, rowFor("3101"));
     const [name, value] = prior.pair.split("=");
@@ -110,48 +108,22 @@ describe("issueLoginSession", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]?.startsWith(`${SESSION_COOKIE}=`)).toBe(true);
   });
-});
 
-describe("issueSession Hono adapter", () => {
-  it("appends both cookies to the response and enables the status probe", async () => {
-    const store = createMemorySessionStore();
-    const app = new Hono<{ Bindings: Env }>();
-    let enabled: unknown;
-    app.get("/", async (c) => {
-      await issueSession(c, store, rowFor("6001"));
-      enabled = (c as unknown as { get(key: string): unknown }).get("authStatusEnabled");
-      return c.body(null, 204);
-    });
-    const res = await app.request("/", {}, env);
-    const cookies = res.headers.getSetCookie();
-    expect(res.status).toBe(204);
-    expect(enabled).toBe(true);
-    expect(cookies.map((line) => line.split("=")[0])).toEqual([SESSION_COOKIE, AUTH_STATUS_COOKIE]);
-    const token = await readSignedSessionToken(requestWith(cookies[0]?.split(";")[0]), SECRET);
-    expect(await store.get(await hashToken(token as string))).toMatchObject({ userId: "6001" });
-  });
-
-  it("keeps the session cookie on the error response when the status lookup throws", async () => {
+  it("appends only the session cookie when the status lookup throws", async () => {
     const store: SessionStore = {
       ...createMemorySessionStore(),
       statusHash: async () => {
         throw new Error("status lookup failed");
       },
     };
-    const app = new Hono<{ Bindings: Env }>();
-    let enabled: unknown = "unset";
-    app.get("/", async (c) => {
-      try {
-        await issueSession(c, store, rowFor("6101"));
-      } finally {
-        enabled = (c as unknown as { get(key: string): unknown }).get("authStatusEnabled");
-      }
-      return c.body(null, 204);
-    });
-    app.onError((_err, c) => c.body(null, 500));
-    const res = await app.request("/", {}, env);
-    expect(res.status).toBe(500);
-    expect(enabled).toBeUndefined();
-    expect(res.headers.getSetCookie().map((line) => line.split("=")[0])).toEqual([SESSION_COOKIE]);
+    const cookies: string[] = [];
+    await expect(
+      issueLoginSession(
+        { request: requestWith(), env, appendCookie: (line) => cookies.push(line) },
+        store,
+        rowFor("6101"),
+      ),
+    ).rejects.toThrow("status lookup failed");
+    expect(cookies.map((line) => line.split("=")[0])).toEqual([SESSION_COOKIE]);
   });
 });

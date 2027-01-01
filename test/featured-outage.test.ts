@@ -27,7 +27,7 @@ describe("homepage with unavailable Postgres", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('data-testid="signin"');
-    expect(html).toContain('data-testid="join"');
+    expect(html).toContain('data-testid="discord-join"');
     expect(html).not.toContain('data-testid="featured-content"');
     expect(html).not.toContain("database unavailable");
     expect(res.headers.get("content-security-policy")).not.toContain("unsafe-inline");

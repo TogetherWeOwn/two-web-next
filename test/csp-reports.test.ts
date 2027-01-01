@@ -4,7 +4,6 @@ import app from "./app";
 import {
   MAX_CSP_REPORT_BYTES,
   cspReportLogFields,
-  cspReportsRoute,
   extractCspReport,
   parseCspSampleRate,
   readCappedBody,
@@ -279,9 +278,20 @@ describe("POST /csp-reports sink (TOG-10107)", () => {
   });
 
   it("an unparseable sample rate keeps logging instead of blinding the sink", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const getSampleRate = vi.fn(() => "0");
+    const silentEnv = {
+      ...env,
+      get CSP_REPORT_SAMPLE_RATE() {
+        return getSampleRate();
+      },
+    };
+    expect((await post(classicBody(), silentEnv)).status).toBe(204);
+    expect(getSampleRate).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+
     vi.resetModules();
     const { default: freshApp } = await import("./app");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await freshApp.request(
       "/csp-reports",
       { method: "POST", body: classicBody() },
@@ -294,6 +304,16 @@ describe("POST /csp-reports sink (TOG-10107)", () => {
       action: "using_default",
     });
     expect(warn).toHaveBeenCalledWith("csp.report.violation", expect.any(Object));
+
+    warn.mockClear();
+    expect((await post(classicBody(), silentEnv)).status).toBe(204);
+    expect(getSampleRate).toHaveBeenCalledTimes(2);
+    expect(
+      (await freshApp.request("/csp-reports", { method: "POST", body: classicBody() }, silentEnv))
+        .status,
+    ).toBe(204);
+    expect(getSampleRate).toHaveBeenCalledTimes(3);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("selects the Reporting API endpoint in the CSP and drops the deprecated report-uri", async () => {
@@ -369,11 +389,5 @@ describe("parseCspSampleRate / shouldSampleReport", () => {
     expect(shouldSampleReport(0.0, () => 0.0)).toBe(false);
     expect(shouldSampleReport(0.5, () => 0.4)).toBe(true);
     expect(shouldSampleReport(0.5, () => 0.6)).toBe(false);
-  });
-});
-
-describe("cspReportsRoute contract", () => {
-  it("is the function wired at POST /csp-reports", () => {
-    expect(typeof cspReportsRoute).toBe("function");
   });
 });

@@ -1,6 +1,6 @@
 import type { CalendarPageModel } from "../../src/events/page-models.server";
 import type { PublicEvent } from "../../src/events/reads";
-import { renderEventsHtml } from "./kit-events-html";
+import type { KitEventsLoadData } from "../../src/kit-events";
 
 export const PARTIAL_ORIGIN = "https://localhost:8787";
 export const PARTIAL_INVITE = "https://discord.gg/example";
@@ -61,34 +61,25 @@ export function partialModel(overrides: Partial<CalendarPageModel> = {}): Calend
   };
 }
 
-export async function partialHtml(
+export function partialData(
   model = partialModel(),
   origin = PARTIAL_ORIGIN,
   loginReturnTo = PARTIAL_PATH,
-  render: (
-    data: Parameters<typeof renderEventsHtml>[0],
-    headers: Record<string, string>,
-  ) => ReturnType<typeof renderEventsHtml> = renderEventsHtml,
   now = new Date("2099-05-01T12:00:00Z"),
-) {
-  return (
-    await render(
-      {
-        ...model,
-        now,
-        member: false,
-        session: null,
-        moderator: false,
-        inviteUrl: PARTIAL_INVITE,
-        appUrl: origin,
-        canonical: `${origin}/events`,
-        loginReturnTo,
-        joinResult: null,
-        queryTooLong: false,
-      },
-      { "cache-control": "private, no-store" },
-    )
-  ).body;
+): KitEventsLoadData {
+  return {
+    ...model,
+    now,
+    member: false,
+    session: null,
+    moderator: false,
+    inviteUrl: PARTIAL_INVITE,
+    appUrl: origin,
+    canonical: `${origin}/events`,
+    loginReturnTo,
+    joinResult: null,
+    queryTooLong: false,
+  };
 }
 
 export function discordNotices(html: string): string[] {

@@ -1,9 +1,13 @@
 // route-inventory: GET /leaderboards/members
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import postgres from "postgres";
+import { parse } from "parse5";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import app from "./app";
+import { noHiddenMembers } from "./helpers/bot-reads";
 import { events, rsvps } from "../src/db/admin-schema";
 import { adminSchema, schema } from "../src/db/index";
 import { memberReadDb } from "../src/db/member-reads";
@@ -94,13 +98,22 @@ describe.skipIf(!process.env.DATABASE_URL)(
     }
 
     const htmlRows = (html: string): Row[] => {
-      const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1];
+      const tbody = elements(parse(html)).find((el) => el.tagName === "tbody");
       if (!tbody) return [];
-      return [
-        ...tbody.matchAll(
-          /<tr[^>]*>\s*<td>(\d+)<\/td>\s*<th[^>]*>([^<]+)<\/th>\s*<td>(\d+)<\/td>/g,
-        ),
-      ].map((m) => ({ rank: Number(m[1]), username: m[2]!, count: Number(m[3]) }));
+      return elements(tbody)
+        .filter((el) => el.tagName === "tr")
+        .map((row) => {
+          const cells = elements(row).filter((el) => el.tagName === "td" || el.tagName === "th");
+          expect(cells.map((el) => el.tagName)).toEqual(["td", "th", "td"]);
+          const name = textOf(cells[1]!).trim();
+          const viewer = attr(row, "aria-current") === "true";
+          if (viewer) expect(name).toMatch(/\sYou$/);
+          return {
+            rank: Number(textOf(cells[0]!)),
+            username: viewer ? name.replace(/\sYou$/, "").trimEnd() : name,
+            count: Number(textOf(cells[2]!)),
+          };
+        });
     };
 
     async function board(query: string, actor: Actor) {
@@ -112,16 +125,16 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { status: res.status, html, rows: htmlRows(html), fetched };
     }
 
-    async function kitBoard(actor: Actor) {
+    async function kitBoard(actor: Actor, rankingDb = observedDb) {
       fetchedRows = 0;
       const data = await loadMembersBoardData({
-        env,
+        env: { ...env, BOT_READS: noHiddenMembers() },
         session: { status: "authenticated", userId: actor.userId, member: true },
         seasonParam: "2026-09",
         scopeParam: "relative",
         activityParam: null,
         setHeaders: () => {},
-        dbForFn: async () => observedDb,
+        dbForFn: async () => rankingDb,
       } as never);
       const fetched = fetchedRows;
       return {
@@ -256,6 +269,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           return observedDb;
         },
         SESSION_STORE: store,
+        BOT_READS: noHiddenMembers(),
         DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       } as unknown as Env;
     }, 120_000);
@@ -336,6 +350,38 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(unranked.rows).toEqual([]);
       expect(unranked.fetched).toBeLessThanOrEqual(MAX_RELATIVE_FETCHED_ROWS);
     }, 120_000);
+
+    it.each([
+      { change: "the viewer opts out", hiddenRank: 15, freshRows: [] },
+      {
+        change: "a member ahead of the viewer opts out",
+        hiddenRank: 8,
+        freshRows: windowRows(10, 20).map((row) => ({ ...row, rank: row.rank - 1 })),
+      },
+    ])("uses one consistent relative window when $change during a read", async (testCase) => {
+      await seedCommunity(SMALL);
+      const viewer = asActor(15);
+      let optedOut = false;
+      const changingDb = {
+        async execute(statement: SQL) {
+          const result = await observedDb.execute(statement);
+          // Commit the preference after the first ranking statement has read its snapshot.
+          if (!optedOut) {
+            await db
+              .insert(profiles)
+              .values({ userId: memberId(testCase.hiddenRank), leaderboardOptOut: true });
+            optedOut = true;
+          }
+          return result;
+        },
+      } as unknown as MemberDataFixture["db"];
+
+      const inFlight = await kitBoard(viewer, changingDb);
+      const fresh = await kitBoard(viewer);
+      expect(fresh.rows).toEqual(testCase.freshRows);
+      expect(inFlight.rows).toEqual(windowRows(10, 20));
+      expect(inFlight.viewers).toEqual(inFlight.rows.map((row) => row.rank === 15));
+    });
 
     it("preserves tie order, filters and the overall cap (control)", async () => {
       await seedCommunity(LARGE);

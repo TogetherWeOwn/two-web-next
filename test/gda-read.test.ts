@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Db } from "../src/db";
+import { readDealsHub } from "../src/games/deals-hub";
+import { env as siteEnv } from "./helpers/member-data";
 import { DEALS_EDGE_FILL, dealsEdgeDocumentTtl } from "../src/deals-edge-policy";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
 import {
@@ -92,6 +95,48 @@ const lastLog = () => info.mock.calls.at(-1)?.[0];
 const hoursAgo = (hours: number) => new Date(Date.parse(NOW) - hours * 3_600_000).toISOString();
 
 describe("GDA read path", () => {
+  it("makes serial low refills share one GDA deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const { fetcher } = client(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      return priced();
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      id: String(index + 1),
+      name: "Steam",
+      enabled: true,
+      storeKey: "steam",
+      network: "steam",
+      linkMethod: "none",
+      productHosts: ["store.steampowered.com"],
+      product_url: href(String(index + 1)),
+      currency: "USD",
+      price_minor: 1999,
+      historical_low_cents: 1999,
+      is_historical_low: true,
+      observed_at: base.observedAt,
+      valid_until: claims.validUntil,
+    }));
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce(rows.slice(0, 100))
+      .mockResolvedValueOnce(rows.slice(100));
+    const bindings = { ...siteEnv, ...env, ADMIN_DB: { execute } as unknown as Db };
+    const pending = readDealsHub(
+      bindings,
+      { route: "/deals", requestId: undefined },
+      undefined,
+      undefined,
+      false,
+      true,
+    ).then(({ deals }) => ({ elapsed: performance.now(), ids: deals.map(({ id }) => id) }));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(await pending).toEqual({ elapsed: GDA_READ_TIMEOUT_MS, ids: ["101"] });
+    expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  });
+
   it("uses a single official Steam batch for discovery prices and recorded lows", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
     const offer = (id: string) => ({
@@ -608,6 +653,7 @@ describe("GDA read path", () => {
     expect(await gdaDeals(gda, deals, "/deals")).toEqual({
       deals: [discounted],
       outcome: "upstream_success",
+      quoteChanges: [{ validUntil: "2026-12-03T00:00:00.001Z" }],
     });
     const { game } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
     expect(game.deals[0]).toEqual(discounted);

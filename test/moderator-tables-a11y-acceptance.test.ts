@@ -1,18 +1,6 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEvents, renderRoster, renderAttempts, renderActivity } from "./helpers/admin-pages";
 import { describe, expect, it } from "vitest";
-import { parseEventListQuery } from "../src/admin/event-list";
-import { buildEventListView } from "../src/admin/kit-events";
-import { ActivityLogPage } from "../src/admin/pages/activity-log";
-import { EventRosterSection } from "../src/admin/pages/event-form-roster";
-import { EventsPage } from "../src/admin/pages/events-list";
-import { JoinAttemptsPage } from "../src/admin/pages/join-attempts";
-import {
-  parseActivityLogQuery,
-  parseJoinAttemptsQuery,
-  parseRosterQuery,
-} from "../src/admin/table-list";
 import type { EventListRow } from "../src/admin/store";
-import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const ENDS = new Date("2099-11-04T22:00:00Z");
 function row(over: Partial<EventListRow> & { eventKey: string }): EventListRow {
@@ -60,7 +48,7 @@ const D2 = "2026-06-16T00:30:00.000Z";
 const L1 = "2026-07-01T18:00:00.000Z";
 const L2 = "2026-07-02T18:00:00.000Z";
 
-describe("ux-spec §4a: named row actions (no DB)", () => {
+describe("ux-spec §4a: named row actions (no DB)", async () => {
   const rows: EventListRow[] = [
     row({ eventKey: "k1", title: "Same Draft", status: "draft", startsAt: new Date(D1) }),
     row({ eventKey: "k2", title: "Same Draft", status: "draft", startsAt: new Date(D2) }),
@@ -84,7 +72,7 @@ describe("ux-spec §4a: named row actions (no DB)", () => {
     }),
     row({ eventKey: "k9", title: "Gone Title", status: "cancelled" }),
   ];
-  const html = String(jsx(EventsPage, { rows, query: parseEventListQuery({}), hasNext: false }));
+  const html = await renderEvents(rows);
 
   it("names publish/cancel with the row title, disambiguating only same-title rows", () => {
     expect(formInner(html, "/admin/events/k1/publish")).toContain(
@@ -121,55 +109,16 @@ describe("ux-spec §4a: named row actions (no DB)", () => {
   it("renders no row actions for a cancelled event", () => {
     expect(html).not.toContain('action="/admin/events/k9/');
   });
-
-  it("names the same pause reviews on the Kit list", async () => {
-    const { renderPage, cleanup } = await createKitSsrRenderer(
-      "web/src/routes/admin/events/+page.svelte",
-    );
-    try {
-      const kit = renderPage(
-        buildEventListView(
-          parseEventListQuery({}),
-          rows.filter((r) => ["k4", "k5", "k6"].includes(r.eventKey)),
-        ),
-      );
-      expect(formInner(kit, "/admin/events/k4/rsvp-pause")).toContain(
-        `aria-label="Pause RSVPs for Same Live (${L1})"`,
-      );
-      expect(kit).toContain(`aria-label="Review pause: Same Live (${L2})"`);
-      expect(formInner(kit, "/admin/events/k6/rsvp-pause")).toContain(
-        'aria-label="Pause RSVPs for Solo Live"',
-      );
-    } finally {
-      cleanup();
-    }
-  });
 });
 
 describe("ux-spec §4c: labelled UTC columns (no DB)", () => {
-  it("labels the roster, join-attempts and activity-log headers with their zone", () => {
-    const rosterHtml = String(
-      jsx(EventRosterSection, {
-        eventKey: "k1",
-        action: "/admin/events/k1",
-        roster: [],
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+  it("labels the roster, join-attempts and activity-log headers with their zone", async () => {
+    const rosterHtml = await renderRoster([]);
     expect(rosterHtml).toContain("Answered (UTC)");
     expect(rosterHtml).toContain('aria-label="Sort by answered (UTC) ascending"');
-    const joinHtml = String(
-      jsx(JoinAttemptsPage, {
-        rows: [],
-        query: parseJoinAttemptsQuery({}),
-        hasNext: false,
-        outcomes: [],
-      }),
-    );
+    const joinHtml = await renderAttempts([]);
     expect(joinHtml).toContain("Attempted (UTC)");
-    const activityHtml = String(
-      jsx(ActivityLogPage, { rows: [], query: parseActivityLogQuery({}), hasNext: false }),
-    );
+    const activityHtml = await renderActivity([]);
     expect(activityHtml).toContain("When (UTC)");
     expect(activityHtml).not.toContain("search-dropped-notice");
   });

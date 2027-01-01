@@ -5,8 +5,6 @@ import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { SiteHeader } from "../src/pages";
-import type { Session } from "../src/env";
 import type { Env } from "../src/env";
 import { aboutPageData } from "../src/about-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
@@ -37,25 +35,6 @@ const PAST_NEXT = "/events/past?page=3";
 
 const ordinaryUrl = (next: string | null): string =>
   next ? `/auth/discord?next=${encodeURIComponent(next)}` : "/auth/discord";
-
-const memberSession: Session = {
-  id: "member-1",
-  username: "Vic",
-  avatar: null,
-  member: true,
-  moderator: false,
-};
-
-const nonMemberSession: Session = {
-  id: "prospect-1",
-  username: "Newcomer",
-  avatar: null,
-  member: false,
-  moderator: false,
-};
-
-const honoHeader = (props: Parameters<typeof SiteHeader>[0]): string =>
-  SiteHeader(props)!.toString() as string;
 
 const primaryNavOf = (html: string): string => {
   const nav = html.match(/<nav[^>]*aria-label="Primary"[^>]*>([\s\S]*?)<\/nav>/);
@@ -381,121 +360,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("oracle: Hono ordinary sign-in", () => {
-  it.each([
-    [null, "/auth/discord"],
-    [SIMPLE_NEXT, ordinaryUrl(SIMPLE_NEXT)],
-    [UNICODE_NEXT, ordinaryUrl(UNICODE_NEXT)],
-    [DETAIL_NEXT, ordinaryUrl(DETAIL_NEXT)],
-  ] as const)("signs %s through the ordinary round trip", (loginReturnTo, href) => {
-    const html = honoHeader({ active: "events", loginReturnTo });
-    expect(html).toContain(`href="${href}" data-testid="signin"`);
-    expect(html).toContain("Sign in with Discord");
-    expect(html).not.toContain("/join/discord");
-  });
-
-  it("signs in through the same address from the header and the RSVP contract", () => {
-    expect(loginUrl(SIMPLE_NEXT)).toBe(`/auth/discord?next=${encodeURIComponent(SIMPLE_NEXT)}`);
-    expect(loginUrl(null)).toBe("/auth/discord");
-    const header = honoHeader({ active: "events", loginReturnTo: SIMPLE_NEXT });
-    expect(header).toContain(loginUrl(SIMPLE_NEXT));
-  });
-});
-
-describe("oracle: Hono membership-based board navigation", () => {
-  it.each([
-    ["guest", null, false],
-    ["signed-in non-member", nonMemberSession, false],
-    ["member", memberSession, true],
-  ] as const)("offers the board link to members only (%s)", (_label, session, offered) => {
-    const nav = primaryNavOf(honoHeader({ session, active: "home" }));
-    expect(nav.includes('href="/leaderboards/members"')).toBe(offered);
-  });
-
-  it("marks the board link current only on the board itself", () => {
-    const onBoard = primaryNavOf(honoHeader({ session: memberSession, active: "leaderboard" }));
-    expect(onBoard).toContain(
-      '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
-    );
-    expect(onBoard).toContain('<a href="/events">Events</a>');
-    const away = primaryNavOf(honoHeader({ session: memberSession, active: "home" }));
-    expect(away).toContain('<a href="/leaderboards/members">Leaderboard</a>');
-    expect(away).not.toContain('href="/leaderboards/members" aria-current');
-  });
-});
-
-describe("oracle: Hono current-section semantics", () => {
-  it("marks the schedule as the current page", () => {
-    const nav = primaryNavOf(honoHeader({ active: "events", loginReturnTo: SIMPLE_NEXT }));
-    expect(nav).toContain('<a href="/events" aria-current="page">Events</a>');
-  });
-
-  it("marks detail descendants as the current location, not page", () => {
-    const nav = primaryNavOf(
-      honoHeader({ session: memberSession, active: "event", loginReturnTo: DETAIL_NEXT }),
-    );
-    expect(nav).toContain('<a href="/events" aria-current="location">Events</a>');
-    expect(nav).not.toContain('aria-current="page">Events');
-  });
-
-  it("marks home as the current page with Events unmarked", () => {
-    const nav = primaryNavOf(honoHeader({ session: memberSession, active: "home" }));
-    expect(nav).toContain('<a href="/" aria-current="page">Home</a>');
-    expect(nav).toContain('<a href="/events">Events</a>');
-  });
-});
-
-describe("oracle: Hono account overrides stay intact", () => {
-  it("renders an explicit CTA instead of the default sign-in", () => {
-    const html = honoHeader({
-      cta: { href: "/auth/discord?next=%2Fprofile", label: "Continue" },
-    });
-    expect(html).toContain('href="/auth/discord?next=%2Fprofile" data-testid="signin"');
-    expect(html).toContain("Continue");
-    expect(html).not.toContain("Sign in with Discord");
-  });
-
-  it("renders the join action on static leaves for every visitor", () => {
-    const html = honoHeader({ joinAction: true });
-    expect(html).toContain(
-      '<div><span class="account-caption">Welcome, guest</span><a class="btn" href="/join">Join with Discord</a></div>',
-    );
-    expect(html).not.toContain('data-testid="signin"');
-  });
-
-  it("lets children replace the account area", () => {
-    const html = honoHeader({
-      active: "events",
-      loginReturnTo: SIMPLE_NEXT,
-      children: undefined,
-    });
-    expect(html).toContain('data-testid="signin"');
-  });
-
-  it("drops the account area on sessionless pages", () => {
-    const html = honoHeader({ active: "event", account: false });
-    expect(html).not.toContain('aria-label="Account"');
-    expect(html).not.toContain('data-testid="signin"');
-    expect(html).not.toContain("Sign out");
-  });
-
-  it("renders member chrome for signed-in viewers without a sign-in link", () => {
-    const html = honoHeader({ session: memberSession, active: "home" });
-    expect(html).toContain('<form method="post" action="/logout">');
-    expect(html).toContain('<span class="account-caption">Signed in</span>');
-    expect(html).toContain('<span class="who">Vic</span>');
-    expect(html).not.toContain('data-testid="signin"');
-  });
-});
-
-describe("oracle: Hono served schedule/detail/cancelled/board/static", () => {
+describe("SvelteKit navigation on served pages", () => {
   it("serves the guest schedule with ordinary sign-in, page semantics and no board link", async () => {
     const fixture = pageShellFixture();
     const res = await app.request(`${fixture.env.APP_URL}/events`, {}, fixture.env);
     expect(res.status).toBe(200);
     const html = await res.text();
     const header = headerOf(html);
-    expect(header).toContain(`href="${ordinaryUrl("/events")}" data-testid="signin"`);
+    expect(header).toContain(
+      `href="${ordinaryUrl("/events")}" data-testid="signin" aria-label="Sign in with Discord"`,
+    );
     expect(primaryNavOf(html)).toContain('<a href="/events" aria-current="page">Events</a>');
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
     expect(html).toContain(
@@ -517,14 +391,15 @@ describe("oracle: Hono served schedule/detail/cancelled/board/static", () => {
 
   it("serves member detail with the board link, location semantics and member chrome", async () => {
     const html = await (await pageShellFixture().request(`/e/${EVENT_KEY}`)).text();
-    expect(primaryNavOf(html)).toContain('<a href="/leaderboards/members">Leaderboard</a>');
+    expect(primaryNavOf(html)).toContain('<a href="/leaderboards/members">Ladder</a>');
     expect(primaryNavOf(html)).toContain('<a href="/events" aria-current="location">Events</a>');
     expect(headerOf(html)).toContain('<form method="post" action="/logout">');
     expect(headerOf(html)).not.toContain('data-testid="signin"');
   });
 
-  it("serves cancelled detail sessionless: location, no account, no board link", async () => {
-    const res = await pageShellFixture("cancelled").request(`/e/${EVENT_KEY}`);
+  it("serves cancelled detail to guests without an account or board link", async () => {
+    const { env } = pageShellFixture("cancelled");
+    const res = await app.request(`${env.APP_URL}/e/${EVENT_KEY}`, {}, env);
     expect(res.status).toBe(410);
     const html = await res.text();
     expect(primaryNavOf(html)).toContain('<a href="/events" aria-current="location">Events</a>');
@@ -532,25 +407,36 @@ describe("oracle: Hono served schedule/detail/cancelled/board/static", () => {
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
   });
 
+  it("keeps the signed-in member header on uncached cancelled detail", async () => {
+    const res = await pageShellFixture("cancelled").request(`/e/${EVENT_KEY}`);
+    expect(res.status).toBe(410);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const html = await res.text();
+    expect(headerOf(html)).toContain('<a class="ember-who" href="/profile">Fixture member</a>');
+    expect(headerOf(html)).toContain('action="/logout"');
+    expect(primaryNavOf(html)).toContain('<a href="/leaderboards/members">Ladder</a>');
+    expect(primaryNavOf(html)).toContain('<a href="/events" aria-current="location">Events</a>');
+  });
+
   it("serves the member board with its own item current and member chrome", async () => {
     const res = await pageShellFixture().request("/leaderboards/members");
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(primaryNavOf(html)).toContain(
-      '<a href="/leaderboards/members" aria-current="page">Leaderboard</a>',
+      '<a href="/leaderboards/members" aria-current="page">Ladder</a>',
     );
     expect(primaryNavOf(html)).toContain('<a href="/events">Events</a>');
-    expect(headerOf(html)).toContain('<span class="who">Fixture member</span>');
+    expect(headerOf(html)).toContain('<a class="ember-who" href="/profile">Fixture member</a>');
   });
 
-  it("serves static leaves with join chrome, no board link and no current section", async () => {
+  it("serves About as the current page with a Join link and no board link", async () => {
     const html = await (await app.request(`${APP_URL}/about`, {}, baseEnv)).text();
-    expect(headerOf(html)).toContain('<a class="btn" href="/join">Join with Discord</a>');
+    expect(headerOf(html)).toContain('<a class="ember-join" href="/join">Join</a>');
     expect(primaryNavOf(html)).not.toContain('href="/leaderboards/members"');
-    expect(primaryNavOf(html)).not.toContain("aria-current");
+    expect(primaryNavOf(html)).toContain('<a href="/about" aria-current="page">About</a>');
   });
 
-  it("keeps static leaves and cancelled detail sessionless under a throwing store", async () => {
+  it("keeps static leaves sessionless under a throwing store", async () => {
     const throwing = () =>
       new Proxy(
         {},

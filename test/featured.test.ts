@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { drizzle } from "drizzle-orm/postgres-js";
 import app from "./app";
+import { withoutSvelteMarkers } from "./helpers/html-text";
 import { featuredContents } from "../src/db/admin-schema";
 import { FEATURED_READ_DEADLINE_MS, listVisibleFeatured } from "../src/featured";
 import * as eventReads from "../src/events/reads";
 import * as featuredReads from "../src/featured";
 import { featuredImageAllowed, featuredImageSrc } from "../src/featured-image";
-import { adminApp } from "../src/admin/routes";
-import { serializeSigned } from "hono/utils/cookie";
+import { adminApp } from "./helpers/admin-app";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
-import { waitForNoLockWaiters } from "./helpers/wait-for-no-lock-waiters";
+import { waitForNoBlockedQueries } from "./helpers/wait-for-no-lock-waiters";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { Env } from "../src/env";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -50,7 +51,7 @@ describe("featured homepage fallback (local fixtures)", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).not.toContain('data-testid="featured-content"');
-    expect(html).toContain("The lobby is open.");
+    expect(html).toContain("The lobby is <em>open</em>.");
     expect(html).toContain('data-testid="join"');
     expect(html).not.toContain("database unavailable");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -204,7 +205,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
     try {
       const res = await home();
       expect(res.status).toBe(200);
-      const html = await res.text();
+      const html = withoutSvelteMarkers(await res.text());
       for (const title of ["Inside", "Open", "Start exact", "No start", "No end"])
         expect(html).toContain(`<h3>${title}</h3>`);
       for (const title of ["Draft", "Future", "Past", "End exact"])
@@ -228,7 +229,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       .returning();
     const visible = await listVisibleFeatured(fixture.db, now);
     expect(visible.map((row) => row.id)).toEqual([3, 1, 2, 4, 0].map((index) => rows[index]!.id));
-    const html = await (await home()).text();
+    const html = withoutSvelteMarkers(await (await home()).text());
     expect(html.match(/data-testid="featured-item"/g)).toHaveLength(5);
     const offsets = visible.map((row) => html.indexOf(`<h3>${row.title}</h3>`));
     expect(offsets.every((offset) => offset >= 0)).toBe(true);
@@ -250,13 +251,13 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       { title: "Text only", isPublished: true },
     ]);
     const res = await home();
-    const html = await res.text();
+    const html = withoutSvelteMarkers(await res.text());
     expect(html).toContain('<h2 id="featured-heading">From the community team</h2>');
     expect(html).toContain('aria-labelledby="featured-heading"');
     expect(html).toContain(
-      '<h3><a href="https://example.test/squad?a=1&amp;b=2">Squad &lt;night&gt;</a></h3>',
+      '<h3><a href="https://example.test/squad?a=1&amp;b=2">Squad &lt;night></a></h3>',
     );
-    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain('&lt;script>alert("body")&lt;/script>');
     const withoutJsonLd = html.replace(
       /<script type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g,
       "",
@@ -289,15 +290,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       expect(res.status).toBe(200);
       expect(Date.now() - start).toBeLessThan(2000);
       expect(await res.text()).not.toContain('data-testid="featured-content"');
-      expect(
-        await waitForNoLockWaiters(
-          async () =>
-            (
-              await tx`select count(*)::int as n from pg_stat_activity where datname = current_database() and state = 'active' and wait_event_type = 'Lock' and query ilike '%featured_contents%' and pid <> pg_backend_pid()`
-            )[0]!.n,
-          { timeoutMs: 800 },
-        ),
-      ).toBe(true);
+      expect(await waitForNoBlockedQueries(tx, "featured_contents")).toBe(true);
     });
     // Transaction-scoped settings do not leak; subsequent reads still work.
     expect((await listVisibleFeatured(fixture.db)).map((row) => row.title)).toEqual([

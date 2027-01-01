@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import { getPublicEvent, listGoingAttendees, listJson } from "../src/events/reads";
@@ -137,7 +137,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const html = await memberPage();
       expect(html).toContain("<span data-count>2 of 2 going</span>");
       expect(html).toContain(">Full</span>");
-      expect(html).toContain("This one&#39;s full. Cap is 2.");
+      expect(html).toContain("This one's full. Cap is 2.");
       expect(html).toContain('data-testid="waitlist-join"');
       expect(html).not.toContain('data-testid="rsvp-going"');
     });

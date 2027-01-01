@@ -34,8 +34,7 @@ function assertAnswer({ response, label }, status, renderer) {
   assert.equal(response.headers.get("set-cookie"), null, label);
 }
 
-export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) {
-  const workers = [hono, off, on];
+export async function assertHotzoneSignalParity({ worker, databaseUrl }) {
   const sql = postgres(databaseUrl, { max: 1 });
   try {
     for (const [path, method, status, marker, content, foreignOrigin] of [
@@ -49,9 +48,11 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
       ["/%68otzones/%62ogus", "GET", 404, "kit", unknownSignal],
       ["/hotzones/%2576oice", "GET", 404, "kit", unknownSignal],
       ["/hotzones/voice%2Fjoins", "GET", 404, "kit", unknownSignal],
-      ["/hotzones/%", "GET", 404, null, unknownSignal],
-      ["/hotzones/%FF?season=invalid", "GET", 400, null, badSeason],
-      ["/hotzones/%5F%5Fdata.json", "GET", 404, null, unknownSignal],
+      ["/hotzones/%", "GET", 404, "kit", unknownSignal],
+      ["/hotzones/%FF?season=invalid", "GET", 400, "kit", badSeason],
+      ["/hotzones/%5F%5Fdata.json", "GET", 404, "kit", unknownSignal],
+      ["/hotzones/__data.json", "GET", 404, "kit", unknownSignal],
+      ["/hotzones/voice/__data.json", "GET", 404, null],
       ["/Hotzones/voice", "GET", 404, null],
       ["/hotzones/", "GET", 404, null],
       ["/hotzones//", "GET", 404, null],
@@ -64,59 +65,45 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
       ["/hotzones/bogus", "PATCH", 404, null],
       ["/hotzones/bogus", "POST", 403, null, /cross_origin/, true],
     ]) {
-      const answers = await Promise.all(
-        workers.map((worker) =>
-          read(worker, path, method, {
-            accept: "application/json",
-            origin: foreignOrigin ? "https://other.invalid" : worker.origin,
-          }),
-        ),
-      );
-      const [direct] = answers;
-      for (const [index, answer] of answers.entries()) {
-        assertAnswer(answer, status, index === 2 ? marker : null);
-        const requestId = answer.response.headers.get("x-request-id");
-        assert.equal(requestId, fixtureRay, answer.label);
-        if (
-          method !== "HEAD" &&
-          answer.response.headers.get("content-type")?.startsWith("text/html")
-        ) {
-          const codes = [...renderedElements(parseRenderedPage(answer.body), { tag: "code" })];
-          const references = codes.filter(
-            (code) => renderedAttribute(code, "data-testid") === "error-support-reference",
-          );
-          assert.deepEqual(references.map(renderedText), [requestId], answer.label);
-        }
-        if (foreignOrigin) {
-          assert.deepEqual(
-            JSON.parse(answer.body),
-            { error: "cross_origin", request_id: requestId },
-            answer.label,
-          );
-        } else {
-          assert.equal(answer.body, direct.body, answer.label);
-        }
-        assert.equal(
-          answer.response.headers.get("cache-control"),
-          "no-store, private",
+      const answer = await read(worker, path, method, {
+        accept: "application/json",
+        origin: foreignOrigin ? "https://other.invalid" : worker.origin,
+      });
+      assertAnswer(answer, status, marker);
+      const requestId = answer.response.headers.get("x-request-id");
+      assert.equal(requestId, fixtureRay, answer.label);
+      if (
+        method !== "HEAD" &&
+        answer.response.headers.get("content-type")?.startsWith("text/html")
+      ) {
+        const codes = [...renderedElements(parseRenderedPage(answer.body), { tag: "code" })];
+        const references = codes.filter(
+          (code) => renderedAttribute(code, "data-testid") === "error-support-reference",
+        );
+        assert.deepEqual(references.map(renderedText), [requestId], answer.label);
+      }
+      if (foreignOrigin) {
+        assert.deepEqual(
+          JSON.parse(answer.body),
+          { error: "cross_origin", request_id: requestId },
           answer.label,
         );
-        for (const name of ["content-type", "vary", "content-security-policy", "x-robots-tag"]) {
-          assert.equal(
-            answer.response.headers.get(name),
-            direct.response.headers.get(name),
-            answer.label,
-          );
-        }
-        if (content) assert.match(answer.body, content, answer.label);
-        else
-          assert.doesNotMatch(
-            answer.body,
-            /Unknown hot zone signal|That season did not match/,
-            answer.label,
-          );
-        assert.doesNotMatch(answer.body, /data-hotzone-scroll/, answer.label);
       }
+      assert.equal(answer.response.headers.get("cache-control"), "no-store, private", answer.label);
+      assert.ok(answer.response.headers.get("content-security-policy"), answer.label);
+      assert.equal(
+        answer.response.headers.get("x-robots-tag"),
+        foreignOrigin ? null : "noindex, nofollow",
+        answer.label,
+      );
+      if (content) assert.match(answer.body, content, answer.label);
+      else
+        assert.doesNotMatch(
+          answer.body,
+          /Unknown hot zone signal|That season did not match/,
+          answer.label,
+        );
+      assert.doesNotMatch(answer.body, /data-hotzone-scroll/, answer.label);
     }
     const hits = async () => {
       const [row] =
@@ -130,56 +117,51 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
       ["/hotzones/%76oice?season=2026-Q3", "voice"],
     ]) {
       for (const method of ["GET", "HEAD"]) {
-        for (const [index, worker] of workers.entries()) {
-          const answer = await read(worker, path, method);
-          assertAnswer(answer, 200, index === 0 ? null : "kit");
-          if (method === "GET") {
-            assert.ok(answer.body.includes(`<h1>${signal} hot zone</h1>`), answer.label);
+        const answer = await read(worker, path, method);
+        assertAnswer(answer, 200, "kit");
+        if (method === "GET") {
+          assert.ok(answer.body.includes(`<h1>${signal} hot zone</h1>`), answer.label);
+          if (signal === "joins") {
             assert.match(answer.body, /data-hotzone-scroll/, answer.label);
+          } else if (signal === "games") {
+            assert.match(answer.body, /We do not record which hours people play/, answer.label);
+            assert.doesNotMatch(answer.body, /data-hotzone-scroll/, answer.label);
+          } else if (answer.body.includes("data-hotzone-scroll")) {
+            assert.match(answer.body, /Average number of people in voice/, answer.label);
+          } else {
+            assert.match(
+              answer.body,
+              /Voice activity is unavailable right now|Not enough data yet/,
+              answer.label,
+            );
           }
         }
       }
     }
 
-    for (const path of ["/hotzones/__data.json", "/hotzones/voice/__data.json"]) {
-      for (const worker of [off, on]) {
-        const answer = await read(worker, path);
-        assertAnswer(answer, 200, "kit");
-        assert.doesNotMatch(answer.body, unknownSignal, answer.label);
-      }
-    }
-
     await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 60)`;
-    for (const [index, worker] of workers.entries()) {
-      for (const method of ["GET", "HEAD"]) {
-        const answer = await read(worker, "/hotzones/voice", method, {
-          accept: "application/json",
-        });
-        assertAnswer(answer, 429, index === 0 ? null : "kit");
-        const retry = answer.response.headers.get("retry-after");
-        assert.match(retry ?? "", /^[1-9][0-9]*$/, answer.label);
-        assert.equal(
-          answer.response.headers.get("cache-control"),
-          "no-store, private",
-          answer.label,
-        );
-        assert.equal(answer.response.headers.get("vary"), "Accept", answer.label);
-        if (method === "GET") {
-          const body = JSON.parse(answer.body);
-          assert.equal(body.code, "rate_limited", answer.label);
-          assert.equal(body.retry_after, Number(retry), answer.label);
-          assert.equal(body.request_id, answer.response.headers.get("x-request-id"), answer.label);
-        }
+    for (const method of ["GET", "HEAD"]) {
+      const answer = await read(worker, "/hotzones/voice", method, {
+        accept: "application/json",
+      });
+      assertAnswer(answer, 429, "kit");
+      const retry = answer.response.headers.get("retry-after");
+      assert.match(retry ?? "", /^[1-9][0-9]*$/, answer.label);
+      assert.equal(answer.response.headers.get("cache-control"), "no-store, private", answer.label);
+      assert.equal(answer.response.headers.get("vary"), "Accept", answer.label);
+      if (method === "GET") {
+        const body = JSON.parse(answer.body);
+        assert.equal(body.code, "rate_limited", answer.label);
+        assert.equal(body.retry_after, Number(retry), answer.label);
+        assert.equal(body.request_id, answer.response.headers.get("x-request-id"), answer.label);
       }
-      const unknown = await read(worker, "/hotzones/bogus");
-      assertAnswer(unknown, 404, index === 2 ? "kit" : null);
-      assert.match(unknown.body, unknownSignal, unknown.label);
     }
+    const unknown = await read(worker, "/hotzones/bogus");
+    assertAnswer(unknown, 404, "kit");
+    assert.match(unknown.body, unknownSignal, unknown.label);
     assert.equal(await hits(), 60, "refusals leave the full window intact");
-    console.log(
-      "PASS installed Worker Hotzones exact selectors, generic refusals and Hono fallbacks",
-    );
+    console.log("PASS installed Worker Hotzones exact selectors, generic refusals and throttling");
   } finally {
     try {
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;

@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "./http/context";
 import { safeRequestId } from "./request-log";
 
 export function admissionExceptionClass(err: unknown): string {

@@ -1,29 +1,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { JSX } from "hono/jsx/jsx-runtime";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishedVersion } from "../ci/legal-page-version.mjs";
 import { aboutPageData } from "../src/about-content";
 import { renderTerms, TERMS_UPDATED } from "../src/ai-friendly/terms";
-import {
-  ForbiddenPage,
-  InternalErrorPage,
-  MaintenancePage,
-  NotFoundPage,
-  RateLimitedPage,
-  renderErrorDocument,
-} from "../src/error-pages";
-import type { Env, Session } from "../src/env";
-import { EventPage } from "../src/events/pages";
-import type { PublicEvent } from "../src/events/reads";
+import type { Env } from "../src/env";
+
 import { FAQS } from "../src/faq-content";
 import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
-import honoApp from "../src/index";
+import { siteRouteInventory } from "./helpers/route-inventory";
+
 import { POLICY_VERSION, renderPolicyPage } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { RULES } from "../src/rules-content";
-import { Join } from "../src/screens/join";
-import { Recovery } from "../src/screens/recovery";
 import app from "./app";
 import { voiceViews } from "./fixtures/kit-voice-views";
 import { betweenNoticeAndButton, countNotices, NOTICE_TEXT, readPage } from "./helpers/join-notice";
@@ -112,18 +101,13 @@ describe("/join shows the notice once, directly above Join with Discord", () => 
       }),
     );
   });
-
-  it.each(joinStates)("Hono: %s", async (_state, overrides) => {
-    const page = Join({ inviteUrl: INVITE, widgetUrl: null, appUrl: APP_URL, ...overrides });
-    expectOneNotice(String(await page));
-  });
 });
 
 describe("no other page shows the notice", () => {
-  it("every Hono GET route without parameters", async () => {
+  it("every GET route without parameters", async () => {
     const paths = [
       ...new Set(
-        honoApp.routes
+        siteRouteInventory()
           .filter(({ method, path }) => method === "GET" && !/[:*]/.test(path))
           .map(({ path }) => path),
       ),
@@ -172,25 +156,7 @@ describe("no other page shows the notice", () => {
     if (path !== "/join.md") expect(body).not.toMatch(/\/discord\)|discord\.gg/);
   });
 
-  it("error and recovery pages", async () => {
-    const pages = [
-      NotFoundPage({}),
-      InternalErrorPage({}),
-      RateLimitedPage({ adminBack: { href: "/admin", label: "Back" } }),
-      ForbiddenPage({}),
-      MaintenancePage({}),
-      Recovery({
-        title: "Sign-in failed",
-        message: "Try again.",
-        retryUrl: "/auth/discord",
-        retryLabel: "Try again",
-      }),
-    ];
-    for (const page of pages)
-      expectGuestPage(readPage(await renderErrorDocument((await page) as JSX.Element)));
-  });
-
-  it("only the two join pages render the component and only one module holds the wording", () => {
+  it("only the join page renders the component and only one module holds the wording", () => {
     const files = ["src", "web/src", "assets", "public"].flatMap((root) =>
       readdirSync(root, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile() && /\.(tsx?|svelte|js|html|md|css)$/.test(entry.name))
@@ -198,63 +164,9 @@ describe("no other page shows the notice", () => {
     );
     const holding = (pattern: RegExp) =>
       files.filter((file) => pattern.test(readFileSync(file, "utf8"))).sort();
-    expect(holding(/<JoinNotice\b/)).toEqual([
-      "src/screens/join.tsx",
-      "web/src/routes/join/+page.svelte",
-    ]);
+    expect(holding(/<JoinNotice\b/)).toEqual(["web/src/routes/join/+page.svelte"]);
     expect(holding(/you agree to our /)).toEqual(["src/join-notice.ts"]);
-    expect(holding(/data-join-notice/)).toEqual([
-      "src/join-notice-view.tsx",
-      "web/src/lib/JoinNotice.svelte",
-    ]);
-  });
-});
-
-describe("Hono event page", () => {
-  const event = {
-    id: 1n,
-    eventKey: "01J00000000000000000000A01",
-    title: "Night",
-    status: "published",
-    startsAt: new Date("2030-06-01T18:00:00Z"),
-    endsAt: new Date("2030-06-01T20:00:00Z"),
-    timezone: "UTC",
-    location: null,
-    description: null,
-    capacity: null,
-    goingCount: 0,
-    goingOccupancy: 0,
-    rsvpOpen: true,
-  } as unknown as PublicEvent;
-  const render = async (viewer: { session?: Session; member?: boolean }) =>
-    readPage(
-      String(
-        await EventPage({
-          e: event,
-          neighbors: { previous: null, next: null },
-          related: [],
-          appUrl: APP_URL,
-          jsonLd: "{}",
-          now: new Date("2030-05-31T12:00:00Z"),
-          ...viewer,
-        }),
-      ),
-    );
-
-  it("sends guests to /join", async () => {
-    expectGuestPage(await render({}));
-  });
-
-  it("shows members no notice", async () => {
-    const session = {
-      id: "s",
-      userId: "1",
-      username: "Player",
-      avatar: null,
-      member: true,
-      moderator: false,
-    } as Session;
-    expect((await render({ session, member: true })).notices).toBe(0);
+    expect(holding(/data-join-notice/)).toEqual(["web/src/lib/JoinNotice.svelte"]);
   });
 });
 
@@ -424,9 +336,11 @@ describe("Kit pages", () => {
 });
 
 describe("policy pages show the text and the date, nothing about versions", () => {
+  const privacyHeading = "Privacy Policy Last updated: January 1, 2027";
+  const termsHeading = "Terms of Use Last updated: December 23, 2026";
   const terms = async (path: string) => (await app.request(path, {}, env)).text();
-  const expectPolicyPage = (visible: string, title: string) => {
-    expect(visible).toContain(`${title} Last updated: December 23, 2026 `);
+  const expectPolicyPage = (visible: string, heading: string) => {
+    expect(visible).toContain(`${heading} `);
     expect(visible).not.toMatch(
       /\bversions?\b|\beffective\b|what changes|github\.com|privacy-policy-v/i,
     );
@@ -441,7 +355,7 @@ describe("policy pages show the text and the date, nothing about versions", () =
       },
     });
     for (const html of [kitPage, await terms("/privacy")]) {
-      expectPolicyPage(readPage(html).text, "Privacy Policy");
+      expectPolicyPage(readPage(html).text, privacyHeading);
       expect(html).not.toMatch(/href="https:\/\/github\.com/);
       expect(publishedVersion("/privacy", html)).toBe(POLICY_VERSION);
       expect(readPage(html.slice(html.indexOf('data-testid="privacy-policy"'))).text).not.toContain(
@@ -452,17 +366,17 @@ describe("policy pages show the text and the date, nothing about versions", () =
 
   it("/terms, live and staged", async () => {
     const html = await terms("/terms");
-    expectPolicyPage(readPage(html).text, "Terms of Use");
+    expectPolicyPage(readPage(html).text, termsHeading);
     expect(publishedVersion("/terms", html)).toBe(3);
     const staged = renderTerms(readFileSync("content/terms-of-use-v2.md", "utf8"), TERMS_UPDATED);
-    expectPolicyPage(readPage(staged.html).text, "Terms of Use");
+    expectPolicyPage(readPage(staged.html).text, termsHeading);
     expect(staged.version).toBe("2");
   });
 
   it.each([
-    ["/privacy.md", "Privacy Policy", POLICY_VERSION],
-    ["/terms.md", "Terms of Use", 3],
-  ] as const)("%s", async (path, title, version) => {
+    ["/privacy.md", privacyHeading, POLICY_VERSION],
+    ["/terms.md", termsHeading, 3],
+  ] as const)("%s", async (path, heading, version) => {
     const markdown = await terms(path);
     expect(publishedVersion(path, markdown)).toBe(version);
     const [before, comment, ...more] = markdown.split("<!--");
@@ -470,7 +384,7 @@ describe("policy pages show the text and the date, nothing about versions", () =
     const [marker, after] = comment!.split("-->");
     expect(marker).toMatch(/^ two-(policy|terms)-version: \d+ $/);
     const visible = `${before}${after}`.replace(/\s+/g, " ");
-    expectPolicyPage(visible, `# ${title}`);
+    expectPolicyPage(visible, `# ${heading}`);
     expect(visible).not.toContain("Join with Discord");
   });
 });

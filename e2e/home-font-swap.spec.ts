@@ -1,13 +1,8 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test, expect, localOrigin } from "./fixtures";
 import type { Page } from "@playwright/test";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../src/leaf-critical-css";
-import { pageShellFixture } from "../test/helpers/page-shells";
 
-const UI_FONT_PATH = "/fonts/mona-sans-latin-wght.woff2";
-const UI_FONT_BYTES = readFileSync(resolve("public", UI_FONT_PATH.slice(1)));
+const UI_FONT_PATH = "/fonts/ember-home-sans-v1.woff2";
 
 type FontSwapMetrics = {
   linesBefore: number;
@@ -16,12 +11,7 @@ type FontSwapMetrics = {
   clsAfter: number;
 };
 
-async function captureFontSwap(
-  page: Page,
-  html: string,
-  csp: string,
-  width: number,
-): Promise<FontSwapMetrics> {
+async function captureFontSwap(page: Page, width: number): Promise<FontSwapMetrics> {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(() => {
     type ShiftEntry = { hadRecentInput: boolean; value: number };
@@ -44,32 +34,32 @@ async function captureFontSwap(
   });
 
   let releaseFont!: () => void;
-  const fontBytes = new Promise<Buffer>((resolveFont) => {
-    releaseFont = () => resolveFont(UI_FONT_BYTES);
+  const release = new Promise<void>((resolveFont) => {
+    releaseFont = resolveFont;
   });
   let signalFontRequest!: () => void;
   const fontRequested = new Promise<void>((resolveRequest) => {
     signalFontRequest = resolveRequest;
   });
-  await page.route(`**${UI_FONT_PATH}`, async (route) => {
-    signalFontRequest();
-    await route.fulfill({ body: await fontBytes, contentType: "font/woff2" });
+  const fontPath = /\/fonts\/(?:ember-home-sans-v1|mona-sans-latin-wght)\.woff2$/;
+  await page.route(fontPath, async (route) => {
+    if (new URL(route.request().url()).pathname === UI_FONT_PATH) signalFontRequest();
+    await release;
+    await route.continue();
   });
-  await page.route(`${localOrigin}/`, (route) =>
-    route.fulfill({
-      status: 200,
-      body: html,
-      headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": csp },
-    }),
-  );
-
-  await page.goto(localOrigin, { waitUntil: "domcontentloaded" });
+  const response = await page.goto(localOrigin, { waitUntil: "domcontentloaded" });
+  expect(response?.status()).toBe(200);
+  const csp = response?.headers()["content-security-policy"] ?? "";
+  expect(csp).toContain(`style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
+  expect(csp).not.toContain("unsafe-inline");
   await fontRequested;
   await page.waitForFunction(
     () => (globalThis as any).performance.getEntriesByName("first-contentful-paint").length > 0,
   );
   expect(
-    await page.evaluate(() => (globalThis as any).document.fonts.check('700 48px "Mona Sans"')),
+    await page.evaluate(() =>
+      (globalThis as any).document.fonts.check('700 48px "Ember Home Sans"'),
+    ),
   ).toBe(false);
 
   const linesBefore = await lineCount(page);
@@ -84,9 +74,12 @@ async function captureFontSwap(
     );
   });
   expect(
-    await page.evaluate(() => (globalThis as any).document.fonts.check('700 48px "Mona Sans"')),
+    await page.evaluate(() =>
+      (globalThis as any).document.fonts.check('700 48px "Ember Home Sans"'),
+    ),
   ).toBe(true);
 
+  await page.unroute(fontPath);
   return {
     linesBefore,
     linesAfter: await lineCount(page),
@@ -97,16 +90,8 @@ async function captureFontSwap(
 
 async function lineCount(page: Page) {
   return page.locator("#home-heading").evaluate((heading: any) => {
-    const text = heading.firstChild;
-    if (!text || text.nodeType !== 3) throw new Error("Expected plain-text hero heading");
-    const range = (globalThis as any).document.createRange();
-    const lineTops = new Set<number>();
-    for (let offset = 0; offset < text.textContent!.length; offset += 1) {
-      range.setStart(text, offset);
-      range.setEnd(text, offset + 1);
-      for (const rect of range.getClientRects()) lineTops.add(Math.round(rect.top));
-    }
-    return lineTops.size;
+    const lineHeight = Number.parseFloat(getComputedStyle(heading).lineHeight);
+    return Math.round(heading.getBoundingClientRect().height / lineHeight);
   });
 }
 
@@ -114,21 +99,11 @@ async function readCls(page: Page) {
   return page.evaluate(() => ((globalThis as any).__fontSwapCls as () => number)());
 }
 
-async function homepageFixture() {
-  const response = await pageShellFixture().request("/");
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  const csp = response.headers.get("content-security-policy") ?? "";
-  expect(csp).toContain(`style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
-  expect(csp).not.toContain("unsafe-inline");
-  return { html, csp };
-}
-
-test("homepage mobile Mona Sans font swap preserves hero layout after FCP", async ({ page }) => {
-  const { html, csp } = await homepageFixture();
-
+test("homepage mobile Ember Home Sans font swap preserves hero layout after FCP", async ({
+  page,
+}) => {
   for (const width of [340, 360, 390, 412]) {
-    const metrics = await captureFontSwap(page, html, csp, width);
+    const metrics = await captureFontSwap(page, width);
 
     expect(metrics.linesBefore, `hero should render at ${width}px`).toBeGreaterThan(0);
     expect(
@@ -143,25 +118,18 @@ test("homepage mobile Mona Sans font swap preserves hero layout after FCP", asyn
 });
 
 test("font-swap acceptance detects a deliberately incorrect fallback metric", async ({ page }) => {
-  const { html, csp } = await homepageFixture();
-  const style = html.match(/<style>([\s\S]*?)<\/style>/);
-  expect(style).not.toBeNull();
-  const fallbackMetric = /size-adjust:\s*[\d.]+%/;
-  expect(style![1], "inline CSS should carry a size-adjust fallback metric to break").toMatch(
-    fallbackMetric,
+  const theme = await page.request.get("/theme.css");
+  expect(theme.status()).toBe(200);
+  const css = await theme.text();
+  const brokenCss = css.replace(/size-adjust:\s*[\d.]+%/g, "size-adjust: 50%");
+  expect(brokenCss).not.toBe(css);
+  await page.route("**/theme.css", (route) =>
+    route.fulfill({ contentType: "text/css", body: brokenCss }),
   );
-  const brokenCss = style![1]!.replace(fallbackMetric, "size-adjust: 50%");
-  expect(brokenCss, "breaking the fallback metric should change the inline CSS").not.toBe(
-    style![1],
-  );
-  expect(brokenCss).toContain("size-adjust: 50%");
-  const brokenHash = createHash("sha256").update(brokenCss).digest("base64");
-  const brokenHtml = html.replace(style![0], `<style>${brokenCss}</style>`);
-  const brokenCsp = csp.replace(LEAF_CRITICAL_CSS_SHA256, brokenHash);
 
   const sensitiveWidthMetrics = [];
   for (const width of [340, 360]) {
-    sensitiveWidthMetrics.push(await captureFontSwap(page, brokenHtml, brokenCsp, width));
+    sensitiveWidthMetrics.push(await captureFontSwap(page, width));
   }
   expect(
     sensitiveWidthMetrics.some(

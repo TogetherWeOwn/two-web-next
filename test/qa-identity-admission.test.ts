@@ -236,12 +236,12 @@ describe("QA seam accepts POST only", () => {
       expect([...response.headers]).toEqual([...baseline.headers]);
       expect(await response.text()).toBe(method === "HEAD" ? "" : await baseline.text());
       expect(response.headers.getSetCookie()).toHaveLength(0);
-      expect(assets.fetch).toHaveBeenCalledTimes(method === "GET" || method === "HEAD" ? 1 : 0);
+      expect(assets.fetch).not.toHaveBeenCalled();
       expect(fixture.selectSessionStore).not.toHaveBeenCalled();
       expect(fixture.selectRosterStore).not.toHaveBeenCalled();
       expect(fixture.selectPersistence).not.toHaveBeenCalled();
       expect(fixture.create).not.toHaveBeenCalled();
-      expect(fixture.readSuggestions).toHaveBeenCalledTimes(1);
+      expect(fixture.readSuggestions).toHaveBeenCalledTimes(method === "HEAD" ? 0 : 1);
       expect(unknown.readSuggestions).toHaveBeenCalledTimes(1);
     },
   );

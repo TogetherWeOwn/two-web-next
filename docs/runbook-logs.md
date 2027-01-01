@@ -1,12 +1,20 @@
 # Request correlation in Workers Logs
 
-The Worker emits one single-line JSON `http.request` record for each request.
-The SvelteKit hook writes it (`observeHttpRequest` in
-`src/http/request-observation.ts`), and it also covers a request that the hook
-hands to Hono. It runs outside the security headers and the routes, so
+Visitor requests that reach the SvelteKit observation hook emit a single-line
+JSON `http.request` record, including requests for unknown paths.
+`observeHttpRequest` in `src/http/request-observation.ts` runs outside the security headers and the routes, so
 redirects, denials, 404s, handled 500s and downstream response replacements
 have the same log/header contract. The record carries the registered route and
 the request ID sent in the response.
+
+Earlier handlers can return directly, including the Discord live handler at
+`/api/discord-live/v1`.
+
+When the timezone planner edge cache is attached, its hit path writes the
+record in `src/timezone-planner-edge.ts` with `route: "/tools/timezone-planner"`
+and `planner_cache: "hit"`. The SvelteKit hook records requests that reach the
+renderer. If a planner render returns 404 or 5xx and the gateway retries
+through the origin, the two renders can emit two records for one visitor request.
 
 ```json
 {"event":"http.request","request_id":"0123456789abcdef-LHR","method":"GET","route":"/e/:key","status":200,"duration_ms":12.34,"colo":"LHR","error_class":null,"build_sha":"0123456789abcdef0123456789abcdef01234567","release":"0123456789abcdef0123456789abcdef01234567"}
@@ -250,49 +258,10 @@ ten-minute schedule. Check adjacent cron slots when investigating stale blocks.
 
 ## Staging calendar phase attribution
 
-Anonymous Hono `GET /events` requests with the exact configured staging
-`APP_URL` (`https://next.togetherweown.com`) add one `calendar_phase_ms`
-object to the existing final `http.request` event. Request host and QA token
-presence do not enable it. HEAD, other routes, resolved signed-in sessions,
-production and other environments retain their existing log shape. Admission
-is timed before session resolution; early admission failures can therefore
-carry that phase without resolving a session.
-
-Use the event's existing `request_id` and `release` to correlate these finite,
-nonnegative monotonic wall times, in milliseconds:
-
-| Key | Existing work measured |
-| --- | --- |
-| `public_read_guard` | Awaited public-read admission guard |
-| `calendar_model` | Complete calendar page-model load, including its fallbacks and search recording |
-| `canonical_read` | Initial canonical pipeline: published games, optional jump rank, parallel upcoming/past reads |
-| `discord_snapshot` | Discord source's upcoming snapshot call (including its existing cache/fallback behavior) |
-| `discord_dedupe` | Persisted Discord-ID read only. On a plain page-one render it can overlap `canonical_read` (since #3237); the synchronous transient filtering after it is untimed |
-| `render_cache` | HTML render and existing eligible anonymous-cache body buffering/settlement; HTML render only on a cache hit |
-
-The object has at most these six keys. Missing means not observed, skipped or
-unmeasurable, **not zero**. A cache hit omits model phases. A rejected phase
-records only if its clock readings are usable; an unfinished peer is not
-awaited merely to complete diagnostics. Snapshots do not acquire late phases.
-Branch durations overlap: **never sum them as total latency**. The unchanged
-outer `duration_ms` includes other request work; a calendar-grid month's
-additional read, for example, belongs to model total, not the initial canonical
-branch. These observations alone prove neither a root cause, a latency
-improvement nor recovery.
-
-No query values, SQL, payloads, session/member identifiers or arbitrary labels
-enter this object. It adds no response header, endpoint, reads, cache bypass or
-refresh. Clock failure must not change the original result or rejection.
-Fixture-only check (no live access):
-
-```sh
-env -u DATABASE_URL -u BOT_DATABASE_URL -u LEGACY_DATABASE_URL \
-  -u AUDIT_IMPORT_TEST_DATABASE_URL \
-  npx vitest run test/calendar-phase-timing.acceptance.test.ts
-```
-
-Rollback is a normally reviewed revert of this diagnostic source addition;
-there is no diagnostic data/schema/configuration state to undo.
+The Kit calendar writes one final `http.request` event with the request ID,
+release, status and total `duration_ms`. Older staging logs may include
+`calendar_phase_ms` from the retired Hono route. Its overlapping phase
+durations cannot be added to recover total latency.
 
 ## Kit game detail timing
 
@@ -413,6 +382,8 @@ Read-only checks only: a Workers Logs search, a `SELECT`, or a source file.
 | `Price alert Discord request failed` | Discord returned a 5xx or the request ended without a response. | Delivery stops for the current run. A send may already have reached Discord. | Search this message in the cron owner's Workers Logs and check the failing step and HTTP status. | `event`, `step`, `status`, `duration_ms`, release metadata |
 | `Price alert run interrupted` | Price alert delivery hit a shared failure or an uncertain send. | The next scheduled run checks eligible alerts again. | Search this message in the cron owner's Workers Logs and compare its retry, unknown and failed counts with the Discord step logs. | `event`, run counts, release metadata |
 | `Member read audit failed; refusing contents.` | The member-read audit write failed or reported no row written (`src/member-reads.ts`). | Fails closed: the contents are refused with the unavailable response. | Search logs for the line and the matching `http.request` status; then `SELECT count(*) FROM member_data_access_logs` over the same window to see whether writes resumed. | `exception` (class name), validated `request_id` |
+| `Could not verify protected session` | Kit could not verify the session cookie, load the session or renew it before a protected member or moderator request (`src/http/protected-request.ts`). | Kit returns 503 before reading protected content. | Match `request_id` to the `http.request` route and status. Check database health in the [alert runbook](runbook-alerts.md). | `exception` (class name), `request_id` |
+| `Could not revalidate protected session` | After a protected GET, Kit could not check the replacement session or sign the renewal cookies (`src/http/protected-request.ts`). | Kit discards the response and returns 503 without renewal cookies. | Match `request_id` to the GET in Workers Logs. Check the exception class and [database health](runbook-alerts.md). | `exception` (class name), `request_id` |
 | `admin guard could not resolve the session; refusing.` | The admin session lookup or pre-handler renewal threw (`src/admin/guard.ts`). | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status on `/admin` routes; then check database health with the [alert runbook](runbook-alerts.md). | `exception` (error name) |
 | `admin guard could not revalidate the session; refusing.` | The post-handler admin-session liveness check threw (`src/admin/guard.ts`). | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status on `/admin` routes; then check database health with the [alert runbook](runbook-alerts.md). | `exception` (error name) |
 | `event write-back enqueue failed; reconcile will re-dispatch` | Sending the event write-back to the sync queue threw (`src/events/sync.ts`). The request itself already succeeded. | Degrades: the write-back is late until reconcile re-dispatches it. | Search logs for the `eventKey` and `request_id`; then join through `events` (`event_sync_attempts` carries `event_id`, not `event_key`): `SELECT * FROM event_sync_attempts JOIN events ON events.id = event_sync_attempts.event_id WHERE events.event_key = '<eventKey>'` to see whether a later attempt landed. | `eventKey`, `exception` (error name), `request_id` |
@@ -425,12 +396,11 @@ Read-only checks only: a Workers Logs search, a `SELECT`, or a source file.
 | `job threw` | A queue job threw something that is not a bot transport error, a terminal error or a refusal (`src/jobs/consumer.ts`). | Retries until the job runs out of tries, then it is buried and a `queue.failing` alert fires. | Search logs for `queue.failing` with the same job kind; then `SELECT * FROM queue_failed_jobs` for that kind. | Job `kind`, `exception` (class name) |
 | `job failed` | A job returned a failed outcome (`src/jobs/consumer.ts`), and a `queue.failing` alert follows. | Terminal for that job; the ledger row is marked failed. | Search logs for `queue.failing` with the same job kind; then `SELECT * FROM queue_failed_jobs` for that kind. | Job `kind`, then the bounded failure reason (a stable code or class name, not raw error text) |
 | `Member request failed; refusing contents.` | An unhandled error reached the shared error handler while a member read was active (`src/error-responses.ts`). | Fails closed with a 503 "Member data is temporarily unavailable." body. | Search logs for the matching `http.request` record and its route. | `exception` (class name), validated `request_id` |
-| `Profile request failed; refusing contents.` | A profile read or write reached the Hono error handler, or the Kit write adapter could not complete the request. | Fails closed: database-unavailable response for an outage, otherwise a 503 member text. | Search logs for the matching `http.request` record on a `/members` route. | `exception` (fixed built-in class on Kit), validated `request_id` |
-| `profiles could not resolve the session; refusing.` | The Hono profile session lookup or renewal threw, or the Kit write adapter could not read the session. | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status; then `SELECT count(*) FROM web_sessions` to confirm the table is readable. | `exception` (fixed built-in class on Kit), validated `request_id` on Kit writes |
-| `profiles could not revalidate the session; refusing.` | The post-handler profile-session liveness check threw (`src/profiles/routes-gate.ts`). | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status; then `SELECT count(*) FROM web_sessions` to confirm the table is readable. | `exception` (class name) |
+| `Profile request failed; refusing contents.` | The Kit write adapter could not complete the request. | Fails closed: database-unavailable response for an outage, otherwise a 503 member text. | Search logs for the matching `http.request` record on a `/members` route. | `exception` (fixed built-in class on Kit), validated `request_id` |
+| `profiles could not resolve the session; refusing.` | The Kit write adapter could not read the session. | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status; then `SELECT count(*) FROM web_sessions` to confirm the table is readable. | `exception` (fixed built-in class on Kit), validated `request_id` on Kit writes |
 | `draft ICS could not resolve the session; refusing.` | The draft ICS session rotation threw (`src/events/routes-feeds.ts`). | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status on the `.ics` route; then `SELECT count(*) FROM web_sessions` to confirm the table is readable. | `exception` (class name) |
-| `events calendar could not resolve the session; refusing.` | The events calendar session rotation threw (`src/events/routes-calendar.tsx`). | Fails closed with the database-unavailable response. | Search logs for the matching `http.request` status on `/events`; then `SELECT count(*) FROM web_sessions` to confirm the table is readable. | `exception` (class name) |
-| `profile save failed` | Hono or the Kit write adapter could not save a validated profile. | Responds with a definite or uncertain save failure for a database outage, otherwise a 500. | Search logs for the matching `http.request` status on the profile save route; then `SELECT updated_at FROM profiles` for that member. Malformed bodies warn separately. [Refused-write and invite-config warnings](#refused-write-and-invite-config-warnings) | `exception` (fixed built-in class on Kit), validated `request_id` |
+| `kit session store unavailable` / `kit events session store unavailable` | A session read or store lookup failed in `src/kit-session.ts`. | The public calendar can still render anonymously. Private data remains gated. | Correlate with the `http.request` status and inspect session database latency. |
+| `profile save failed` | The Kit write adapter could not save a validated profile. | Responds with a definite or uncertain save failure for a database outage, otherwise a 500. | Search logs for the matching `http.request` status on the profile save route; then `SELECT updated_at FROM profiles` for that member. Malformed bodies warn separately. [Refused-write and invite-config warnings](#refused-write-and-invite-config-warnings) | `exception` (fixed built-in class on Kit), validated `request_id` |
 | `queue preview audit failed; refusing preview.` | The post-handler queue-preview audit threw (`src/admin/queue-preview.ts`): missing preview/actor context or a rejected `activity_log` insert. The buffered 200 preview is replaced with the 503. | Fails closed with the `preview_unavailable` 503. | Search logs for the line and its `failureId`; then `SELECT count(*) FROM activity_log WHERE log_name = 'operations'` over the same window to see whether audit writes resumed, and check database health with the [alert runbook](runbook-alerts.md). | `exception` (class name), `failureId` (numeric queue failure id). Never the exception message, SQL text, bindings, request URI, or any payload |
 | `queue preview source read failed; refusing preview.` | The queue-preview source read threw (`src/admin/queue-preview.ts` via `previewFailedJob`). | Fails closed with the `preview_unavailable` 503. | Search logs for the line and its `failureId`; then `SELECT id, kind FROM queue_failed_jobs WHERE id = <failureId>` to confirm the row is readable, and check database health with the [alert runbook](runbook-alerts.md). | `exception` (class name), `failureId` (numeric queue failure id). Never the exception message, SQL text, bindings, request URI, or any payload |
 | `source evidence snapshot failed; refusing evidence.` | The guarded source-evidence snapshot threw (`src/admin/source-evidence.ts`): a source read, freshness check or statement-shape validation failed. Ends the single attempt. | Fails closed with the `evidence_unavailable` 503. | Search logs for the line and its `incidentId`; then `SELECT id FROM queue_failed_jobs WHERE id = <incidentId>` to confirm the failed-row read, and check database health with the [alert runbook](runbook-alerts.md). | `exception` (class name), `incidentId` (numeric incident id). Never the exception message, SQL text, bindings, request URI, or any payload |
@@ -615,8 +585,8 @@ investigate.
 | Message | Meaning | Severity | First read-only check | Fields carried |
 | --- | --- | --- | --- | --- |
 | `Queue redispatch audit failed; refusing the dispatch.` | The `activity_log` receipt write threw in `recordAttemptOrRefuse` (`src/admin/queue-redispatch.ts`), so the dispatch was refused before anything was queued: no dispatch ever answers without a trail. | Fails closed with 503 `redispatch_unavailable`; does not page. | Filter web Worker logs for the line and its `failure_id`; then `SELECT count(*) FROM activity_log WHERE log_name = 'operations'` over the window to see whether receipts resumed, and check database health with the [alert runbook](runbook-alerts.md). | `exception` (class name via `queueExceptionClass`, never the message, SQL bindings or diagnostics), `failure_id` |
-| `Queue redispatch candidate load failed.` | Loading the failed-job replay candidate threw (`queueRedispatchHandler` in `src/admin/queue-redispatch.ts`); no receipt was written and nothing was queued. | Fails closed with 503 `redispatch_unavailable`; does not page. | Filter web Worker logs for the line and its `failure_id`; then `SELECT * FROM queue_failed_jobs WHERE id = <failure_id>` to confirm the row still exists for a retry. | `exception` (class name via `queueExceptionClass`), `failure_id` (the parsed request id) |
-| `Queue redispatch dispatch failed.` | The dispatch itself threw after the attempt receipt was written (`queueRedispatchHandler` in `src/admin/queue-redispatch.ts`); the 503 keeps the attempt receipt and ledger compensation removes the un-sent row. | Fails closed with 503 `redispatch_unavailable`; does not page. | Filter web Worker logs for the line and its `failure_id`; then read the live queue rows (not the audit trail) to confirm nothing was queued, and compare the deployed queue producer bindings with the environment's wrangler config. | `exception` (class name via `queueExceptionClass`), `failure_id` (from the candidate preview) |
+| `Queue redispatch candidate load failed.` | Loading the failed-job replay candidate threw (`respondQueueRedispatch` in `src/admin/queue-redispatch.ts`); no receipt was written and nothing was queued. | Fails closed with 503 `redispatch_unavailable`; does not page. | Filter web Worker logs for the line and its `failure_id`; then `SELECT * FROM queue_failed_jobs WHERE id = <failure_id>` to confirm the row still exists for a retry. | `exception` (class name via `queueExceptionClass`), `failure_id` (the parsed request id) |
+| `Queue redispatch dispatch failed.` | The dispatch itself threw after the attempt receipt was written (`respondQueueRedispatch` in `src/admin/queue-redispatch.ts`); the 503 keeps the attempt receipt and ledger compensation removes the un-sent row. | Fails closed with 503 `redispatch_unavailable`; does not page. | Filter web Worker logs for the line and its `failure_id`; then read the live queue rows (not the audit trail) to confirm nothing was queued, and compare the deployed queue producer bindings with the environment's wrangler config. | `exception` (class name via `queueExceptionClass`), `failure_id` (from the candidate preview) |
 
 Silent by design around these lines: success, the keep-refusal 409 and
 the unknown-id 404 emit nothing — those paths throw nothing, so there is no
@@ -627,9 +597,10 @@ which pins that leg.
 
 ### Moderator-recompute, trust-host and session-fallback warnings
 
-Five `console.warn` diagnostics stay narrow on purpose. Each row gives the exact
-message or event code, what it means, the severity (none pages), the first read-only check,
-the exact fields the line carries, and why the projection stays narrow. Find a
+For homepage session failures, see [Kit session-store outage warnings](#kit-session-store-outage-warnings).
+Each row gives the message or event code, its meaning and severity, the first
+read-only check, the fields logged and why those fields are limited.
+These warnings do not page an operator. Find a
 line with the message **contains** filter from
 [Find a request](#find-a-request). Read-only checks only: a Workers Logs
 search, a `SELECT`, or a source file.
@@ -641,8 +612,7 @@ search, a `SELECT`, or a source file.
 | `moderator recompute lookup transport failed` | The role lookup's fetch rejected (wire failure, abort, or Discord budget timeout) before Discord answered (`recomputeModerator` catch in `src/roles.ts`). Exactly one line per degraded lookup: answered paths already warned inside `fetchMemberRoles`, so they never reach this catch, and a valid-JSON body with no object shape degrades to empty roles at the shape guard instead of throwing. The flag stays non-moderator and sign-in continues. | Degrades to non-moderator; does not page. | Filter Workers Logs for the message and `guild_id` over the window and split by `exception`: `TimeoutError` (the `DiscordHttpTimeoutError` name) points at Discord or wire latency, other classes at the fetch transport. Then read `src/roles.ts` to confirm the catch. | `exception` (error name only, never the message, which can carry wire detail), `guild_id` | Non-moderator degrade: same narrow projection as the rows above; never the member user id, role list, or bot credential. A 404 with code 10007, a blank allowlist and a blank bot token still degrade with no line at all. |
 | `session role recheck lookup transport failed` | The mid-session recheck's Discord fetch rejected before Discord answered (`src/roles.ts` via `src/session-role-refresh.ts`). The lookup is inconclusive: the session keeps its stored member/moderator flags, the five-minute cadence restamps, and the request proceeds. | Keeps stored flags; does not page. A sustained run means Discord role changes stop landing until Discord answers again, bounded by each session's 24-hour lineage cap. | Filter Workers Logs for the message and `guild_id` over the window; split by `exception` (`TimeoutError` points at Discord or wire latency, other classes at the fetch transport). | `exception` (error name only), `guild_id` | Same narrow projection as the rows above; never the member user id, role list, or bot credential. |
 | `session role recheck failed; keeping stored session bits` | The refresh machinery itself failed after the session row had already authenticated (`src/session-role-refresh.ts`): a store error, or a schema predating the `roles_checked_at` column. The request authorizes from the stored flags and the cadence does not restamp, so the next authorizing read retries. | Keeps stored flags; does not page. A sustained run means rechecks are not landing: check store health and migration state. | Filter Workers Logs for the message; split by `exception`. Confirm `roles_checked_at` exists on `web_sessions` (migration 1033) and read `/up` for `pending_migrations`. | `exception` (error name only) | Class-only by construction; the refresh boundary logs nothing about the member, the session, or credentials. |
-| `http.untrusted_host` | Host or URL host did not match the trusted `APP_URL` hostname, the URL was invalid, or `APP_URL` was invalid (`src/trust-hosts.ts`). Branded DB-free 404 before routing; no-store, private. | Warn only, no page. `retryable: false`: replaying the same refused request will not help. | Filter saved Workers Logs by `event` and validated `request_id`, joining the matching `http.request` 404; read `src/trust-hosts.ts` and compare the configured `APP_URL` with the approved proxy configuration, without sending a request. | `event`, optional validated `request_id`, fixed `next_action: check_app_url_and_proxy_host` | No Host, URL, header, body, cookie or member identity; only the fixed remediation and existing correlation ID. |
-| `Home session unavailable; serving as guest.` | The homepage session read or rotation failed with a classified database outage, a plain `Error` from the pre-rotation session-store read, or a normalized rotation error (`src/index.tsx:502`). The homepage serves as guest with the session-unavailable treatment; the funnel stays up. | Degrades to guest; does not page. | Filter Workers Logs for the message on `/`; then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md). A revoked or expired row returns null guest without this line. | `exception` (constant `SessionReadFailure` only) | Privacy fail-closed: carries a fixed diagnostic only, never the driver message, which can hold DSN fragments or session identifiers, and never a token or row. |
+| `http.untrusted_host` | `isTrustedRequest` rejected a malformed or mismatched host or invalid `APP_URL`. `fetchPublicFallback` in `src/kit-public-fallback.ts` logs the rejection and returns a private, no-store 404 without a database read. | Warn only, no page. `retryable: false`: replaying the same refused request will not help. | Filter saved Workers Logs by `event` and validated `request_id`, joining the matching `http.request` 404; read `src/http/trust-hosts.ts` and compare the configured `APP_URL` with the approved proxy configuration, without sending a request. | `event`, validated `request_id`, fixed `next_action: check_app_url_and_proxy_host` | No Host, URL, header, body, cookie or member identity; only the fixed remediation and existing correlation ID. |
 
 ### Join journey warnings
 
@@ -684,7 +654,7 @@ database remain silent. The host-refusal code has its canonical row above.
 | Code | Meaning | Bounded JSON fields | Recovery and first read-only check |
 | --- | --- | --- | --- |
 | `join.throttle.store_failed` | Join store resolution or its throttle verdict threw an unclassified failure; admission continued without a counted hit (`src/join/route-shared.ts`). Classified database outages still throw to the existing 503 instead. | `event`, `throttle: join`, `exception` (fixed built-in class category or `unknown`), optional validated `request_id` | `retryable: false` for the admitted action: do not replay a join to diagnose a missed count. `next_action: inspect_throttle_store`: Filter saved logs by this event, then join `request_id` to `http.request`; inspect the caller and approved database configuration read-only. |
-| `profile.throttle.store_failed` | Profile throttle threw; admission continued to the unchanged owner check (`src/profiles/routes-admission.ts`). An owner may save; a non-owner still cannot. | `event`, `throttle: profile-write`, `exception` (fixed built-in class category or `unknown`), optional validated `request_id` | `retryable: false` for the admitted action: do not replay a profile write. `next_action: inspect_throttle_store`: Filter saved logs by this event and join `request_id` to `http.request`; inspect the throttle configuration and caller read-only, not member rows. |
+| `profile.throttle.store_failed` | The throttle threw in `writeKitProfile` (`src/profiles/kit-write.ts`). `admitProfilePatch` still checks ownership (`src/profiles/patch-core.ts`). An owner may save; a non-owner still cannot. | `event`, `throttle: profile-write`, `exception` (fixed built-in class category or `unknown`), optional validated `request_id` | `retryable: false` for the admitted action: do not replay a profile write. `next_action: inspect_throttle_store`: Filter saved logs by this event and join `request_id` to `http.request`; inspect the throttle configuration and caller read-only, not member rows. |
 
 `retryable` and the throttle `next_action` values above are runbook guidance,
 not extra log fields. Host refusal carries its fixed `next_action` at runtime.
@@ -700,7 +670,7 @@ No bucket suffix, member/Discord ID, IP, Host, URL, header, credential, cookie o
 body is logged. The earlier shared throttle warnings are unchanged and are not
 duplicated by these catches.
 
-Replay the logger-capture, real Hono admission and Kit-forwarding fixtures
+Replay the logger-capture, Kit admission and forwarding fixtures
 offline, without a database or network:
 
 ```sh
@@ -751,8 +721,7 @@ probe and the Kit read-only session legs: one from `GET /auth/status`
 outcome the member already sees (the 503 probe body, an indeterminate Kit
 render, a guest events list), and an outage is never reported as a logout.
 The probe leg carries the validated `request_id`, which joins to the
-`http.request` line; the Kit legs carry the exception class only (no Hono
-request context, like the bridge/probe lines above), so correlate those by
+`http.request` line; the Kit legs carry the exception class only, so correlate those by
 time window per [Find a request](#find-a-request). At most one line per leg
 per request: a `store.get` failure warns once via the inner
 `resolveRequestSession` line, never twice, and success, expected-null guest
@@ -765,6 +734,12 @@ no-secret UNKNOWN stay silent by design.
 | `kit session store unavailable` | The session read threw in `resolveRequestSession` (`console.warn` in `src/kit-session.ts`). | The Kit render goes indeterminate (`unknown`), never a false logout; the return journey is unaffected. | Filter logs for the exact message over the incident window and join by time window to `http.request` (Kit routes rendering indeterminate); then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md). | `exception` (class only, never the message, token, cookie, or member identity) |
 | `kit session bridge store unavailable` | The session store could not be acquired in `kitSessionBridge`, before any read ran (`console.warn` in `src/kit-session.ts`). | UNKNOWN with the return journey kept: public Kit pages render as guest, protected member contents are refused. | Same store check as the row above, joined by time window to `http.request` (Kit routes). A `store.get` failure instead warns once via the `kit session store unavailable` line above, never this one. | `exception` (class only, never the message, token, cookie, or member identity) |
 | `kit events session store unavailable` | The session store could not be acquired in `kitEventsSessionFor`, before any read ran (`console.warn` in `src/kit-session.ts`). | Null viewer bits: the native Kit events list renders as guest with no drafts. | Same store check as the rows above, joined by time window to `http.request` (the Kit events list). A `store.get` failure instead warns once via the `kit session store unavailable` line above, never this one. | `exception` (class only, never the message, token, cookie, or member identity) |
+
+### Events schedule RSVP read warning
+
+| Message | Meaning | Severity | First read-only check | Fields carried |
+| --- | --- | --- | --- | --- |
+| `Own RSVPs unavailable; serving the schedule without them.` | The list view could not load a signed-in member’s own RSVPs in `src/kit-events.ts`. The schedule still renders. Persisted rows omit personal RSVP status and links. Attendance counts and the “RSVP in Discord” action can still appear. That action uses the configured Discord invite URL. | Warning. A failure in this optional read does not fail the schedule response. | If a request ID is present, find the matching `http.request` record. Check whether the read fails again and consult the database health signals. | Validated `request_id` when available and exception class only. |
 
 ### Kit public-read 503 alerts
 
@@ -871,7 +846,7 @@ secret or the live access token.
 | Message | Meaning | Member impact | First read-only check | Fields carried |
 | --- | --- | --- | --- | --- |
 | `discord sign-in failed` | The token exchange (`exchangeCode`) or user fetch (`fetchUser`) threw; the failure is classified by `failureMeta` in `src/discord.ts`. Read `kind` plus `status`, not volume alone: `expired_grant` (400 plus `invalid_grant`) is a spent, replayed or timed-out approval; `provider_reject` (any other 4xx, for example `invalid_client` after a secret rotation or `invalid_request` from a bad redirect URI) points at [`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` and the registered redirect URI](config.md), not at Discord health; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health; `unknown` with a null status is an app-side throw. | Sign-in blocked. `rate_limited`, `provider_outage` and `transport_failure` (`isProviderOutage` in `src/discord.ts`) redirect to `/?n=signin_unavailable`; every other kind redirects to `/?n=signin_failed`. | Filter logs for the line and split by `kind` and `status`. A `provider_reject` burst with status 400/401 after a deploy or rotation points at the OAuth config above; `provider_outage`, `transport_failure` and `rate_limited` point at Discord or wire health; a lone `unknown` with a null status points at an app-side throw, so read the `exception` class. A `signin_failed` redirect on `GET /auth/discord` with no exchange line points at the login-start store: see [Login-start store failures and logout revocation](#login-start-store-failures-and-logout-revocation). On `GET /auth/discord/callback`, a store-acquisition or journey-consume failure stays silent (indistinguishable from a stray hit), so check database health directly via the [alert runbook](runbook-alerts.md). Never replay a member sign-in to investigate. | `exception` (class only, never the message, which can quote the secret), `kind`, `status`, validated `request_id` |
-| `guild auto-join failed` | Adding the fresh member to the guild (`addGuildMemberDetailed` in `src/discord.ts`) returned a non-member outcome. Read `kind`: `rate_limited` is Discord throttling (a usable backoff rides to the recovery response as a `Retry-After` header); `provider_outage` is a Discord 5xx; `transport_failure` is a fetch throw; `forbidden` (403) is a bot permission problem, not an outage; `failed` is the config-shaped outcome (blank bot token, malformed guild or user id, or any other non-429/403/5xx status), so a sustained `failed` run points at [`DISCORD_GUILD_ID` / `DISCORD_BOT_TOKEN`](config.md) and the bot's guild membership, not at Discord health. | None on sign-in: the session is still issued as a non-member session and the member lands on the `/?n=join_failed` recovery page with the invite fallback; the remembered destination is re-recorded for the retry. | Filter logs for the line and split by `kind`. A sustained `failed` run points at the guild/bot config above; `forbidden` points at the bot's guild role and permissions; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health. Never replay a member sign-in to investigate. | `request_id`, `guild_id` (the configured guild actually used, not a member identity), `kind` |
+| `guild auto-join failed` | Adding the fresh member to the guild (`addGuildMemberDetailed` in `src/discord.ts`) returned a non-member outcome. Read `kind`: `rate_limited` is Discord throttling (a usable backoff rides to the recovery response as a `Retry-After` header); `provider_outage` is a Discord 5xx; `transport_failure` is a fetch throw; `unauthorized` (401) means Discord rejected the bot token; `forbidden` (403) is a bot permission problem, not an outage; `failed` is the config-shaped outcome (blank bot token, malformed guild or user id, or any other non-429/401/403/5xx status), so a sustained `failed` run points at [`DISCORD_GUILD_ID` / `DISCORD_BOT_TOKEN`](config.md) and the bot's guild membership, not at Discord health. | None on sign-in: the session is still issued as a non-member session and the member lands on the `/?n=join_failed` recovery page with the invite fallback; the remembered destination is re-recorded for the retry. | Filter logs for the line and split by `kind`. A sustained `failed` run points at the guild/bot config above; any `unauthorized` points at `DISCORD_BOT_TOKEN`; `forbidden` points at the bot's guild role and permissions; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health. Never replay a member sign-in to investigate. | `request_id`, `guild_id` (the configured guild actually used, not a member identity), `kind` |
 
 ### Login-start store failures and logout revocation
 
@@ -958,12 +933,9 @@ SELECT count(*), max(occurred_at) FROM event_search_logs WHERE occurred_at > now
 SELECT count(*), max(occurred_at) FROM board_view_logs WHERE occurred_at > now() - interval '1 hour';
 ```
 
-When a write line carries the serving request's validated `request_id`, join the
-warning to its `http.request` by ID, not by time window. The ID travels only
-when it validates: Hono-served searches and board views always carry one, and
-Kit-served hotzones and members-board lines carry the validated dispatch id
-their bindings forward. Kit-served event searches omit `request_id` because the
-calendar model call does not forward it to the search logger; correlate those by time window and route.
+The Kit calendar, hot zones and members board forward the validated
+`request_id`. Use it to join search and board-view write warnings to
+`http.request`.
 Other lines without an ID failed validation or predate the plumbing. The
 content-gap read line carries no `request_id` either: correlate it by incident
 window. Keep raw
@@ -1010,9 +982,9 @@ treat that case as stuck, not self-healing.
 A successful HTTP response is not evidence of Discord synchronization: the
 request succeeded against the database, but Discord has not been told yet.
 
-For `POST /admin/events/:key/cancel`, both the
+For `POST /admin/events/:key/cancel`, the
 [Kit endpoint](../web/src/routes/admin/events/%5Bkey%5D/cancel/+server.ts)
-and Hono fallback call the shared
+calls the shared
 [cancellation controller](../src/admin/event-cancel.ts). Search for the POST's
 `http.request` line and use its request ID to find the write-back warning.
 A transition refusal returns 422 before enqueue.
@@ -1122,6 +1094,17 @@ incident window. Group refusals by `action` and `code`, and successes by
 `idempotency_key` UUID into the filter to follow a single operation across its
 attempts. These receipts count attempts, not distinct logical operations.
 
+### Purged-server leaderboard refusals
+
+The bot's database purged this server's data after the bot left it, so the bot
+stores no leaderboard hide for it and keeps that server's boards closed for good
+(two-bot-next runbook, Leaderboard hides). Neither line pages, and nothing retries early.
+
+| Message | Meaning | Member impact | First read-only check | Fields carried |
+| --- | --- | --- | --- | --- |
+| `Bot refused the leaderboard hides of a purged server.` | The 10-minute `leaderboard:hides` run sent its list and the bot answered `skipped: guild_purged` (`src/jobs/leaderboard-hides.ts`). At most one line per run. | None here. The website keeps its own choices; the bot's boards for that server stay closed. | Check that `DISCORD_GUILD_ID` names the server the bot serves. If it does, the bot's operator decides whether the server is retired. | `event` (`leaderboard_hides.guild_purged`) |
+| `Bot refused a leaderboard preference of a purged server.` | A profile save mirrored one member's choice and the bot answered `skipped: guild_purged` (`src/profiles/leaderboard-preference.ts`). The save counts as delivered. | None. The choice is saved on the website. | The same check as above. | `event` (`leaderboard_opt_out.guild_purged`) |
+
 ### Export omission warnings
 
 These `console.warn` lines describe **bounded successful-export omissions or capacity evidence**, not necessarily an outage. ICS/RSS/sitemap responses remain successful (a matching conditional request may answer 304 after the collection is built), so a 200 does not prove completeness. Separate sitemap read outcomes distinguish static fallback from a successful empty read; a capacity warning marks a full bounded SQL result, not known omissions. Each row gives the exact message, meaning, first read-only
@@ -1159,26 +1142,26 @@ its bounded pages.
 
 ### Optional-content degradation warnings
 
-Six `console.warn` lines mark degraded optional content. The page still
+Seven `console.warn` lines mark degraded optional content. The page still
 returns 200 with a hidden block, fallback ranks, or a static fallback; none
 of these reads fails the request. Do not triage them as page outages: join
-the home-events, home-featured, and Hono-served stats warns by their
+the home-events and home-featured warnings by their
 validated `request_id` to the `http.request` line and confirm the status is
 200, and read counts and the widget by incident window (counts carries a view
 key plus the exception class, the widget carries a guild, and neither carries
 a request ID; Kit-served stats lines likewise omit it). Absent warnings do
 not prove healthy counts, stats or widgets: each family has silent paths that
-hide content without logging (see the rows). None of the six pages; the
+hide content without logging (see the rows). None of the seven pages; the
 paging side lives in the [alert runbook](runbook-alerts.md).
 
 | Message | Trigger | User impact | Severity | First read-only check | Fields carried | Escalation boundary |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Counts read unavailable` | One bot-owned `web_v1` view read threw or passed the 2 s deadline (`cachedRead` catch in `src/counts.ts`). Live counts and ranks degrade independently. | Hidden numerals on home (`src/screens/home.tsx`): no `member-count` block while `memberCount` is null, and static fallback rank labels while `ranks` is empty. The page is still 200. | No page. | Search logs for the line and its `key` plus `exception`; then check the configured bot source (explicit `BOT_DATABASE_URL`, else the `BOT_DB` Hyperdrive binding serving read-only `web_v1` views, `src/db/connection.ts`; see [config](config.md)). Never the web `DB` (it holds no `web_v1` views), never web migrations, never alternate credentials. | `key` (`counts.live` or `counts.ranks`) plus `exception` (the rejection class name; never the driver message or URL, which can carry credentials) | One window that recovers on retry needs nothing. Counts hidden across windows point at bot-source health: route to the authorized operator. A quiet window with hidden counts is cached degradation (unavailable results cached 60 s), no bot source (fallback with no warning), or a stale snapshot: a readable `web_v1.live_counts` row whose `counts_updated_at` is 10 min old or more (or future-dated past the same absolute bound) hides numerals with no warning and caches that outcome. With a readable bot source, check `counts_updated_at` freshness first (collector stall) before treating it as bot-source ill health. |
-| `Home events unavailable; serving the fallback.` | The homepage merged read threw or passed the 1 s deadline (`warnHomeFallback` in `src/events/reads.ts`). | The teaser reads "Game nights are unavailable right now." (`data-state="unavailable"`, `src/screens/home.tsx`) instead of "Nothing scheduled yet." The page is still 200. | No page. | Join by the warning's validated `request_id` to the matching `http.request` line ([Find a request](#find-a-request)): 200 with `unavailable` is degradation, not an outage. Only join on the actual ID: malformed caller input is dropped to `undefined`. | Validated `request_id` plus `exception` (`HomeEventsDeadline` on deadline, otherwise `ReadFailure`); never driver text, SQL or identities | `HomeEventsDeadline` points at the canonical/database side of the merged read (canonical rows, past zones, persisted IDs, connection setup): the Discord read is bounded separately at 700 ms (`HOME_DISCORD_TIMEOUT_MS`) and degrades to silent `discordFailed`, so Discord slowness alone cannot trip the 1 s deadline (background: [Discord calendar snapshots](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/discord-snapshots.md)). Sustained `ReadFailure` with canonical errors points at database health: route to the authorized operator. An `unavailable` teaser with no warning has two silent paths: a null database handle returns unavailable without logging, and an empty canonical list plus a failed or timed-out Discord read (`discordFailed`) returns unavailable without calling `warnHomeFallback`. |
-| `Home featured unavailable; serving the fallback.` | The homepage featured read threw or passed the 500 ms deadline (`withPublishedFeaturedRead` in `src/featured.ts`, warned in `cachedFeatured` in `src/home-cache.ts`, which threads the caller's validated `request_id`). The legacy visible path (`listVisibleFeatured`) swallows read failures by default; the saturated-cache fallback propagates them to this warning. | No featured block on home (`src/screens/home.tsx`): a failed read serves the same empty list as a genuinely empty table. The page is still 200. | No page. | Join by the warning's validated `request_id` to the matching `http.request` line ([Find a request](#find-a-request)): 200 with no featured block is degradation, not an outage. Only join on the actual ID: malformed caller input is dropped to `undefined`. | Validated `request_id` plus `exception` (constant `ReadFailure`, covering both throws and the deadline); never driver text, SQL or identities | Sustained `ReadFailure` with database errors points at database health: route to the authorized operator. A missing featured block with no warning is a null database handle, a genuinely empty table (both silent by design), or a legacy-path read. |
-| `discord widget unavailable; rendering the join fallback` | The `/join` widget probe got a non-2xx (other than 429) or threw, while the previous posture was available (`wasAvailable` gate in `src/discord-widget.ts`). Cold isolates start optimistic, so the first failing probe warns; a sustained outage warns once. | The static fallback ("Live server preview is unavailable — the join button above still works.", `src/screens/join.tsx`): no presence snapshot, no preview loader. Join still works. | No page. | Search logs by `guild_id` over the incident window; confirm the probe target in `src/discord-widget.ts` (public `widget.json` for that guild: no member data, no cookies). | `guild_id` plus `status` (non-2xx site) or `exception` (class name, throw site); never a URL, body, token or member field | One transition during a Discord incident needs nothing. A fallback that persists across windows points at the widget switch or guild config (`DISCORD_GUILD_ID`, see [config](config.md)): route to the authorized operator. A 429 never warns: it carries no new information, so the probe keeps the previous verdict and snapshot (see below). |
-| `Member voice seeding unavailable; keeping other stats.` | The Kit profile could not read `web_v1.member_voice_seeding` within its shared stats budget. | Seeding metrics are omitted. Other available stats remain visible. | No page. | Check the Bot reader and v1.2 view if the warning persists. | Exception class and abort state. An absent season row produces no warning. |
-| `Member stats unavailable; showing the unavailable state.` / `Member milestones unavailable; keeping membership facts.` | A profile stats read threw or passed the 500 ms budget: the wrapper (`memberStatsWithBudget`) aborts and the `web_v1` view read (`readMemberStats`) in `src/profiles/stats.ts` settles its timeout outcome. A membership failure warns the stats line; a milestones-only failure warns the milestones line and keeps the membership facts. | The profile page renders an explicit unavailable state with a retry link (`src/profiles/pages.tsx` and the Kit twin), never a silent hide and never invented facts. Only a genuinely absent member row or an unconfigured source hides the block (`stats` null). The page is still 200. | No page. | Join Hono-served lines by the warning's validated `request_id` to the matching `http.request` line ([Find a request](#find-a-request)); read Kit-served lines by incident window. Then check the same configured bot `web_v1` source as counts ([config](config.md)). Never web migrations or alternate credentials. | Both lines carry `exception` (the rejection class name; never the driver message, which can carry a connection string or member data) and `aborted` (`true` when the 500 ms budget had already fired, `false` for a live failure); Hono-served lines also carry `request_id` when the caller's ID validates (Kit-served lines omit it) | Occasional `aborted:true` warnings under load are budget trips, not proof of a broken view: when the 500 ms budget expires the wrapper aborts the in-flight `web_v1` query, and the aborted read warns as it settles its partial or unavailable outcome. An `aborted:false` warning with a driver class points at the view or connection instead. Unavailable stats across windows point at bot-source health: route to the authorized operator. Only a missing database/source (no bot URL, null handle) or an absent member row resolves to null silently, so a quiet window with hidden stats proves nothing only in those cases. |
+| `Counts read unavailable` | One bot-owned `web_v1` view read threw or passed the 2 s deadline (`cachedRead` catch in `src/counts.ts`). Live counts and ranks degrade independently. | Hidden numerals on home (`web/src/routes/+page.svelte`): no `member-count` block while `memberCount` is null, and static fallback rank labels while `ranks` is empty. The page is still 200. | No page. | Search logs for the line and its `key` plus `exception`; then check the configured bot source (explicit `BOT_DATABASE_URL`, else the `BOT_DB` Hyperdrive binding serving read-only `web_v1` views, `src/db/connection.ts`; see [config](config.md)). Never the web `DB` (it holds no `web_v1` views), never web migrations, never alternate credentials. | `key` (`counts.live` or `counts.ranks`) plus `exception` (the rejection class name; never the driver message or URL, which can carry credentials) | One window that recovers on retry needs nothing. Counts hidden across windows point at bot-source health: route to the authorized operator. A quiet window with hidden counts is cached degradation (unavailable results cached 60 s), no bot source (fallback with no warning), or a stale snapshot: a readable `web_v1.live_counts` row whose `counts_updated_at` is 10 min old or more (or future-dated past the same absolute bound) hides numerals with no warning and caches that outcome. With a readable bot source, check `counts_updated_at` freshness first (collector stall) before treating it as bot-source ill health. |
+| `Home events unavailable; serving the fallback.` | The homepage merged read threw or passed the 1 s deadline (`warnHomeFallback` in `src/events/reads.ts`). | The teaser reads "Game nights are unavailable right now." (`data-state="unavailable"`, `web/src/routes/+page.svelte`) instead of "Nothing scheduled yet." The page is still 200. | No page. | Join by the warning's validated `request_id` to the matching `http.request` line ([Find a request](#find-a-request)): 200 with `unavailable` is degradation, not an outage. Only join on the actual ID: malformed caller input is dropped to `undefined`. | Validated `request_id` plus `exception` (`HomeEventsDeadline` on deadline, otherwise `ReadFailure`); never driver text, SQL or identities | `HomeEventsDeadline` points at the canonical/database side of the merged read (canonical rows, past zones, persisted IDs, connection setup): the Discord read is bounded separately at 700 ms (`HOME_DISCORD_TIMEOUT_MS`) and degrades to silent `discordFailed`, so Discord slowness alone cannot trip the 1 s deadline (background: [Discord calendar snapshots](https://github.com/TogetherWeOwn/two-web-next/blob/f5b3e6b5ba08f198aa407f188fb3e36225c27b36/docs/discord-snapshots.md)). Sustained `ReadFailure` with canonical errors points at database health: route to the authorized operator. An `unavailable` teaser with no warning has two silent paths: a null database handle returns unavailable without logging, and an empty canonical list plus a failed or timed-out Discord read (`discordFailed`) returns unavailable without calling `warnHomeFallback`. |
+| `Home featured unavailable; serving the fallback.` | The homepage featured read threw or passed the 500 ms deadline (`withPublishedFeaturedRead` in `src/featured.ts`, warned in `cachedFeatured` in `src/home-cache.ts`, which threads the caller's validated `request_id`). The legacy visible path (`listVisibleFeatured`) swallows read failures by default; the saturated-cache fallback propagates them to this warning. | No featured block on home (`web/src/routes/+page.svelte`): a failed read serves the same empty list as a genuinely empty table. The page is still 200. | No page. | Join by the warning's validated `request_id` to the matching `http.request` line ([Find a request](#find-a-request)): 200 with no featured block is degradation, not an outage. Only join on the actual ID: malformed caller input is dropped to `undefined`. | Validated `request_id` plus `exception` (constant `ReadFailure`, covering both throws and the deadline); never driver text, SQL or identities | Sustained `ReadFailure` with database errors points at database health: route to the authorized operator. A missing featured block with no warning is a null database handle, a genuinely empty table (both silent by design), or a legacy-path read. |
+| `discord widget unavailable; rendering the join fallback` | The `/join` widget probe got a non-2xx (other than 429) or threw, while the previous posture was available (`wasAvailable` gate in `src/discord-widget.ts`). Cold isolates start optimistic, so the first failing probe warns; a sustained outage warns once. | The static fallback ("Live server preview is unavailable — the join button above still works.", `web/src/routes/join/+page.svelte`): no presence snapshot, no preview loader. Join still works. | No page. | Search logs by `guild_id` over the incident window; confirm the probe target in `src/discord-widget.ts` (public `widget.json` for that guild: no member data, no cookies). | `guild_id` plus `status` (non-2xx site) or `exception` (the thrown value’s `name` property, throw site; not normalized or guaranteed to be a class name) | One transition during a Discord incident needs nothing. A fallback that persists across windows points at the widget switch or guild config (`DISCORD_GUILD_ID`, see [config](config.md)): route to the authorized operator. A 429 never warns: it carries no new information, so the probe keeps the previous verdict and snapshot (see below). |
+| `Member voice seeding unavailable; keeping other stats.` | The Kit profile could not read `web_v1.member_voice_seeding` within its shared stats budget. | Seeding metrics are omitted. Other available stats remain visible. | No page. | Check the Bot reader and v1.2 view if the warning persists. | `exception`, `aborted`, and an optional validated `request_id`; Kit calls omit the ID. | An absent season row produces no warning. Persistent failures point at bot-source health: route to the authorized operator. |
+| `Member stats unavailable; showing the unavailable state.` / `Member milestones unavailable; keeping membership facts.` | A profile stats read threw or passed the 500 ms budget: the wrapper (`memberStatsWithBudget`) aborts and the `web_v1` view read (`readMemberStats`) in `src/profiles/stats.ts` settles its timeout outcome. A membership failure warns the stats line; a milestones-only failure warns the milestones line and keeps the membership facts. | The profile page renders an explicit unavailable state with a retry link (`web/src/lib/ProfileView.svelte`), never a silent hide and never invented facts. Only a genuinely absent member row or an unconfigured source hides the block (`stats` null). The page is still 200. | No page. | Correlate these warnings by incident window ([Find a request](#find-a-request)). Then check the same configured bot `web_v1` source as counts ([config](config.md)). Never web migrations or alternate credentials. | Both lines carry `exception` (the rejection class name; never the driver message, which can carry a connection string or member data) and `aborted` (`true` when the 500 ms budget had already fired, `false` for a live failure). A validated `request_id` is included when supplied; Kit calls omit it, and missing or invalid IDs are omitted. | Occasional `aborted:true` warnings under load are budget trips, not proof of a broken view: when the 500 ms budget expires the wrapper aborts the in-flight `web_v1` query, and the aborted read warns as it settles its partial or unavailable outcome. An `aborted:false` warning with a driver class points at the view or connection instead. Unavailable stats across windows point at bot-source health: route to the authorized operator. Only a missing database/source (no bot URL, null handle) or an absent member row resolves to null silently, so a quiet window with hidden stats proves nothing only in those cases. |
 
 `Featured read reached the row cap.` is a separate counts-only diagnostic:
 `limit: 100`, `returned: 100`. Each featured SELECT admits the existing text
@@ -1198,9 +1181,14 @@ when a later probe confirms the widget down (non-2xx) or the fetch throws.
 
 ## Privacy and boundaries
 
-Request logs allowlist only `event`, `request_id`, `method`, `route`, `status`,
+Every request record has `event`, `request_id`, `method`, `route`, `status`,
 `duration_ms`, `colo`, `error_class`, `build_sha` and `release`. The last two
-are the parsed 40-hex deploy commit or `null` — never the raw version tag.
+are the parsed 40-hex deploy commit or `null`. A valid Worker version UUID
+appears as `worker_version_id`. Planner edge hits add `planner_cache: "hit"`.
+The SvelteKit hook can also add sanitized `stack` frames and the applicable
+route observations `calendar_phase_ms`, `game_detail_phase_ms`,
+`sponsored_deal_outcome`, `igdb_image`, `deals_read`, `hotzones_read`,
+`past_archive_read` and `games_browse`.
 They never include headers, cookies, tokens, bodies,
 query strings, IPs, resolved URL paths or Discord IDs. Error alerts include the
 exception class, not its message or stack (which may contain SQL bindings or
@@ -1222,10 +1210,9 @@ validated `request_id`, and `guild auto-join failed` adds only the configured
 [Discord sign-in and guild auto-join warnings](#discord-sign-in-and-guild-auto-join-warnings)).
 The
 [moderator-recompute, trust-host and session-fallback warnings](#moderator-recompute-trust-host-and-session-fallback-warnings)
-carry no member identity either: the recompute lines carry `guild_id` (and
-`status` on the non-OK branch) but never the member user ID, the trust-host
-line carries no fields, and the session-fallback line carries only the fixed
-`SessionReadFailure` diagnostic. The join journey lines carry
+omit member identity. Recompute warnings carry `guild_id` and, on the non-OK
+branch, `status`. The host warning carries the event code, request ID and
+fixed next action. The join journey lines carry
 no member identity either: the prune line carries the exception class (never the message), the attempt line
 carries the exception class, `outcome` and validated `request_id`, and the token-exchange line carries
 the exception class, kind/status, sanitized `source`, `outcome` and validated `request_id` (see
@@ -1243,7 +1230,7 @@ This is the application-log contract, not a claim that all platform telemetry
 is sanitized. Cloudflare invocation records may independently include the
 request URL, and existing specialist audit/warning records have their own
 contracts. Worker static assets served directly by Cloudflare, and edge errors
-that never dispatch to Hono, do not pass through this middleware.
+that occur before Kit runs, bypass the hook.
 
 `wrangler.jsonc` already enables observability. Sampling and account retention
 can prevent a historic match: check the deployed configuration and time window
@@ -1418,7 +1405,7 @@ cookies, secrets, the configured invite value, or member data.
 
 | Message | Meaning | Severity | First read-only check | Fields carried |
 | --- | --- | --- | --- | --- |
-| `profile.write.malformed_body` | A profile save body failed to parse or arrived as well-formed non-object JSON (`src/profiles/routes-writes.tsx`): the 400 body-parse catch plus the non-object refusal. | Warn only: the exact 400 `bad_request` shape is unchanged and nothing is saved. | Filter logs for the line and join by `request_id` to the matching `http.request` 400 on `PATCH /members/:user`; then compare against `http.request` 400 volume on that route for the same window. A lone row is a broken client; a burst with a matching 400 spike points at a body-spraying prober. | `exception` (parse-failure class, usually `SyntaxError`; `TypeError` for well-formed non-object JSON), `content_type` (the refused bare media type), validated `request_id` (omitted on a bare mount with no log correlation id) |
+| `profile.write.malformed_body` | A profile save body failed to parse or arrived as well-formed non-object JSON (`malformedBody` in `src/profiles/kit-write.ts`). | Warn only: the exact 400 `bad_request` shape is unchanged and nothing is saved. | Filter logs for the line and join by `request_id` to the matching `http.request` 400 on `PATCH /members/:user`; then compare against `http.request` 400 volume on that route for the same window. A lone row is a broken client; a burst with a matching 400 spike points at a body-spraying prober. | `exception` (parse-failure class, usually `SyntaxError`; `TypeError` for well-formed non-object JSON), `content_type` (the refused bare media type), validated `request_id` (omitted on a bare mount with no log correlation id) |
 | `profile.write.shed` | Profile-leg log-budget drops were shed: at most one line per 3-second window per isolate. | Warn only: every refusal still answers its exact 400. | Same `http.request` 400 comparison as the row above; a shed with flat warns means the burst spent the budget. | `dropped` (positive integer count, never request content) |
 | `event.write.malformed_body` | A moderator event write carried a malformed JSON or form body (`eventBody` in `src/events/routes-writes.ts`): the 422 "Send a JSON object." / "Send a valid form body." refusals. | Warn only: the exact 422 shapes are unchanged and nothing is written, audited, or re-synced. | Filter logs for the line and join by `request_id` to the matching `http.request` 422 on `POST /events` or `PATCH /events/:key`; then compare against `http.request` 422 volume on those routes. A lone row is a broken client; a burst points at a prober. Well-formed validation 422s never appear here. | `exception` (parse-failure class for malformed bytes, `TypeError` for well-formed non-object JSON), `content_type` (the refused bare media type), validated `request_id` (omitted on a bare mount) |
 | `event.write.shed` | Event-leg log-budget drops were shed: at most one line per 3-second window per isolate. | Warn only: every refusal still answers its exact 422. | Same `http.request` 422 comparison as the row above. | `dropped` (positive integer count, never request content) |
@@ -1458,6 +1445,4 @@ env -u BOT_DATABASE_URL make check
 Never point tests or probes at staging or production databases.
 
 Sources:
-- [Hono middleware execution/error handling](https://hono.dev/docs/guides/middleware#execution-order)
-- [Hono registered route helpers](https://hono.dev/docs/helpers/route#matchedroutes)
 - [Workers Logs dashboard, structured logs and sampling](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)

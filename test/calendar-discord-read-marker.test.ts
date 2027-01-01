@@ -1,8 +1,7 @@
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { discordEventsSource } from "../src/events/discord-transients";
-import { registerEventRoutes } from "../src/events/routes";
+import { eventPages } from "./helpers/events-app";
 import { loadEventsPage } from "../src/kit-events";
 import {
   GAME_ORIGIN,
@@ -38,14 +37,9 @@ describe("calendar SSR Discord read marker", () => {
       const url = new URL("/events?view=calendar&month=2099-05", GAME_ORIGIN);
       const headers = { "x-two-island": "events-calendar" };
 
-      const app = new Hono<{ Bindings: Env }>();
-      registerEventRoutes(
-        app,
-        async () => null,
-        async () => null,
-      );
-      const hono = await app.request(url.href, { headers }, env);
-      expect(hono.status).toBe(200);
+      const app = eventPages();
+      const served = await app.request(url.href, { headers }, env);
+      expect(served.status).toBe(200);
 
       const data = await loadEventsPage({
         env,
@@ -63,7 +57,7 @@ describe("calendar SSR Discord read marker", () => {
       const page = await renderKitEvents(data, {});
       const fragment = await renderKitEvents(data, {}, false, true);
 
-      for (const body of [await hono.text(), page.body, fragment.body]) {
+      for (const body of [await served.text(), page.body, fragment.body]) {
         const root = /<section\b[^>]*data-island="events-calendar"[^>]*>/.exec(body)?.[0];
         expect(root).toContain(`data-discord-read="${marker}"`);
       }

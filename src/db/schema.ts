@@ -28,6 +28,24 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Sign-in must work while the optional roster row is locked or missing.
+export const accountRetention = pgTable("account_retention", {
+  userId: text("user_id").primaryKey(),
+  protectedAt: timestamp("protected_at", { withTimezone: true }).notNull(),
+});
+
+export const accountRetentionStart = pgTable(
+  "account_retention_start",
+  {
+    singleton: boolean("singleton").primaryKey().default(true),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    interruptedAt: timestamp("interrupted_at", { withTimezone: true }),
+  },
+  (t) => [check("account_retention_start_singleton", sql`${t.singleton}`)],
+);
+
 export const memberSteamLinkRequests = pgTable("member_steam_link_requests", {
   memberId: text("member_id")
     .primaryKey()
@@ -104,6 +122,8 @@ export const memberGameLists = pgTable(
     alertEmail: boolean("alert_email").notNull().default(false),
     alertDiscord: boolean("alert_discord").notNull().default(false),
     alertSetAt: timestamp("alert_set_at", { withTimezone: true }),
+    // The added_at this alert was saved for. Every Worker version changes added_at on a list move.
+    alertAddedAt: timestamp("alert_added_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.memberId, t.igdbId] }),

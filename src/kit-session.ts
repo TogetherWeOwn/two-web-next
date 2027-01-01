@@ -1,7 +1,7 @@
 import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { AUTH_STATUS_COOKIE } from "./http/auth-status";
-import { storeForEnv } from "./http/session";
+import { persistentSessionStore } from "./http/session";
 import {
   readSignedCookie,
   signedCookieHeader,
@@ -58,7 +58,7 @@ export type KitLocals = KitRequestSession & KitReturnJourney;
 
 export type RequestSessionDeps = {
   sessionSecret: string;
-  store: SessionStore;
+  store: SessionStore | (() => Promise<SessionStore>);
   roleRecheck: RoleRecheckConfig | null;
 };
 
@@ -98,7 +98,11 @@ const requestStores = new WeakMap<Request, { env: Env; store: Promise<SessionSto
 function storeForRequest(env: Env, request: Request): Promise<SessionStore> {
   const hit = requestStores.get(request);
   if (hit?.env === env) return hit.store;
-  const entry = { env, store: storeForEnv(env) };
+  const store = persistentSessionStore(env).then((resolved) => {
+    if (!resolved) throw new Error("Missing session store");
+    return resolved;
+  });
+  const entry = { env, store };
   requestStores.set(request, entry);
   entry.store.catch(() => {
     if (requestStores.get(request) === entry) requestStores.delete(request);
@@ -127,9 +131,10 @@ async function readKitSession(request: Request, deps: RequestSessionDeps): Promi
   const raw = cookies[SESSION_COOKIE];
   if (!isValidSessionToken(raw)) return GUEST;
   const tokenHash = await hashToken(raw);
+  const store = typeof deps.store === "function" ? await deps.store() : deps.store;
   let row;
   try {
-    row = await deps.store.get(tokenHash);
+    row = await store.get(tokenHash);
   } catch (err) {
     console.warn("kit session store unavailable", { exception: exceptionClass(err) });
     return UNKNOWN;
@@ -137,7 +142,7 @@ async function readKitSession(request: Request, deps: RequestSessionDeps): Promi
   if (!row) return GUEST;
   const statusHash = sessionReadFacts(row, tokenHash)?.statusHash;
   if (deps.roleRecheck) {
-    const refreshed = await refreshSessionRoles(deps.store, tokenHash, row, deps.roleRecheck);
+    const refreshed = await refreshSessionRoles(store, tokenHash, row, deps.roleRecheck);
     if (!refreshed) return GUEST;
     row = refreshed;
   }
@@ -190,8 +195,7 @@ function expiredWriteOf(value: string | null | undefined): string | null {
  * expires a valid flash only after the member-read boundary releases a
  * successful HTML GET; every other Kit read still leaves consumption to the
  * route that renders the banner. HEAD/POST reads leave the join flash
- * pending, matching Hono's GET-only readJoinResult, so a peek cannot
- * double-spend it.
+ * pending so a peek cannot double-spend it.
  */
 export async function readReturnJourney(
   request: Request,
@@ -214,9 +218,10 @@ const eventsPageSessions = new WeakMap<Request, SessionRead>();
 
 /**
  * Read-only viewer bits for the native Kit events list (src/kit-events.ts).
- * Same decision as the bridge's session half, projected to the member bits
- * the list load needs: an outage resolves to null (guest render with no
- * drafts), never to a false logout, and nothing here rotates or revokes.
+ * Same decision as the bridge's session half, projected to the fields the list
+ * load needs. The user id only reads that member's own RSVPs. An outage resolves
+ * to null (guest render with no drafts), never to a false logout, and nothing
+ * here rotates or revokes.
  */
 export function kitEventsSessionFor(
   env: Env,
@@ -225,12 +230,13 @@ export function kitEventsSessionFor(
     try {
       const decision = await readKitSession(request, {
         sessionSecret: env.SESSION_SECRET,
-        store: await storeForRequest(env, request),
+        store: () => storeForRequest(env, request),
         roleRecheck: roleRecheckConfigFor(env),
       });
       eventsPageSessions.set(request, decision);
       return decision.status === "authenticated" && decision.session
         ? {
+            userId: decision.session.userId,
             username: decision.session.username,
             member: decision.session.member,
             moderator: decision.session.moderator,
@@ -261,7 +267,7 @@ export function kitSessionBridge(env: Env): (event: HookEventLike) => Promise<Ki
         try {
           return await resolveRequestSession(event.request, {
             sessionSecret: env.SESSION_SECRET,
-            store: await storeForRequest(env, event.request),
+            store: () => storeForRequest(env, event.request),
             roleRecheck: roleRecheckConfigFor(env),
           });
         } catch (err) {
@@ -347,9 +353,8 @@ export function kitEventsRenewalFor(env: Env): (event: HookEventLike) => Promise
 }
 
 /**
- * Rotating renewal for Kit-served admin reads: the post-release twin of Hono's
- * admin-guard re-stamp (src/admin/guard.ts: a current bearer mints a fresh
- * token with a fresh 120-minute window, grace reads never refresh cookies).
+ * Rotating renewal for admin reads. A current bearer mints a fresh token
+ * with a 120-minute window. Grace reads never refresh cookies.
  * The hook core calls this only after the member-read boundary releases a
  * successful GET document or the authorized legacy event create or edit redirect.
  * Refusals, failures and login bounces leave the presented bearer intact.

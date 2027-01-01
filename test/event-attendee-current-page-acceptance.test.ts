@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { sql } from "drizzle-orm";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import { archiveEventHref } from "../src/events/attendee-paths";
@@ -233,7 +233,7 @@ const kitSession = (actor: typeof MEMBER): KitRequestSession => ({
 });
 
 describe.skipIf(!process.env.DATABASE_URL)(
-  "Hono attendee current-page label acceptance (isolated agent-testdb schema)",
+  "Kit attendee current-page label acceptance (isolated agent-testdb schema)",
   () => {
     let fixture: MemberDataFixture;
     let sessions = createMemorySessionStore();
@@ -305,7 +305,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(res.status).toBe(200);
       const html = await res.text();
       expect(html).toContain(`<a href="/members/${SUBJECT.userId}">${SUBJECT.username}</a>`);
-      expect(html).toContain("Who&#39;s going (1)");
+      expect(html).toContain("Who's going (1)");
       expectNoPager(html);
       expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId] }]);
     });
@@ -400,7 +400,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await getEventForModeratorReview(fixture.db, ABSENT_KEY)).toBeNull();
       });
 
-      it("serves the unreadable saved draft to Hono moderator review only", async () => {
+      it("serves the unreadable saved draft to moderator review only", async () => {
         const path = `/e/${UNREADABLE_KEY}`;
         const response = await reviewRequest(`${path}?review=1`, MODERATOR);
         expect(response.status).toBe(200);
@@ -412,11 +412,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(html).toContain("Time unavailable");
         expect(html).toContain(`href="/admin/events/${UNREADABLE_KEY}#f-location"`);
         expect(html).toContain(`href="/admin/events/${UNREADABLE_KEY}#f-starts-at"`);
-        expect(html).toContain("Imported &lt;script&gt;");
+        expect(html).toContain("Imported &lt;script>");
         expect(html).not.toContain('<script>alert("t")');
         expect(html).toContain('aria-describedby="preview-rsvp-hint"');
         expect(html).not.toContain("data-rsvp-form");
-        expect(html).not.toContain('src="/islands/rsvp-button.js"');
+        expect(html).not.toContain('data-island="rsvp-button"');
 
         for (const actor of [undefined, MEMBER]) {
           const refused = await reviewRequest(`${path}?review=1`, actor);
@@ -431,7 +431,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
 
       it.each([1, 2, 3] as const)(
-        "keeps Hono review paging in review with archive state on page %i",
+        "keeps Kit review paging in review with archive state on page %i",
         async (page) => {
           const attendees = page > 1 ? `attendees=${page}&` : "";
           const response = await reviewRequest(

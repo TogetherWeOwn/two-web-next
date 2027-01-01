@@ -5,7 +5,7 @@ import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { publicRateLimitResponse } from "../error-responses";
 import { issueLoginSession, type LoginSessionIo } from "../http/login-session";
 import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
-import { renderJoinRecovery } from "../recovery-hono";
+import { renderSitePage } from "../site-page";
 import { joinResultCookie } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
@@ -63,17 +63,25 @@ export function createDiscordJoinCallback(
           : source
             ? `/join/discord?source=${encodeURIComponent(source)}`
             : "/join/discord";
-    const recover = (title: string, message: string, status: 200 | 503 = 200) =>
-      renderJoinRecovery(
-        {
+    const recover = async (title: string, message: string, status: 200 | 503 = 200) => {
+      const body = await renderSitePage({
+        kind: "recovery",
+        recovery: {
           title,
           message,
           retryUrl,
           retryLabel: "Try again",
           supportReference: requestId,
         },
+      });
+      return new Response(body, {
         status,
-      );
+        headers: {
+          "cache-control": "no-store, private",
+          "content-type": "text/html; charset=UTF-8",
+        },
+      });
+    };
 
     const expected = await readSignedCookie(request, JOIN_STATE_COOKIE, env.SESSION_SECRET);
     if (oversizedParams) {

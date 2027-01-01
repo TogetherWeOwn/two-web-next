@@ -1,18 +1,16 @@
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { serializeSigned } from "hono/utils/cookie";
 import type { Db } from "../../src/db";
 import { events } from "../../src/db/admin-schema";
 import type { Env } from "../../src/env";
 import { kitEventDetailStore, resolveKitEventDetail } from "../../src/events/kit-detail";
 import type { PublicEvent } from "../../src/events/reads";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/sessions";
-import app from "../app";
+import { createMemorySessionStore } from "../../src/sessions";
 import { ORIGIN } from "../fixtures/schedule-availability";
 import { at } from "./event-ongoing-acceptance";
-import type { KitRenderer, Twin } from "./event-scheduled-range";
+import type { KitRenderer } from "./event-scheduled-range";
 
-export async function detailSnapshot(twin: Twin, row: PublicEvent, kit: KitRenderer, now: Date) {
+export async function detailSnapshot(row: PublicEvent, kit: KitRenderer, now: Date) {
   return at(now, async () => {
     const queries: string[] = [];
     const columns = Object.keys(getTableColumns(events)) as (keyof typeof events.$inferSelect)[];
@@ -54,29 +52,6 @@ export async function detailSnapshot(twin: Twin, row: PublicEvent, kit: KitRende
       moderator: true,
     };
     const path = `/e/${row.eventKey}`;
-    if (twin === "Hono") {
-      const token = newSessionToken();
-      await sessions.create({
-        ...session,
-        tokenHash: await hashToken(token),
-        expiresAt: new Date(now.getTime() + 3_600_000),
-      });
-      const cookie = (
-        await serializeSigned("__Host-two_session", token, secret, {
-          path: "/",
-          secure: true,
-          httpOnly: true,
-          sameSite: "Lax",
-        })
-      ).split(";")[0]!;
-      const response = await app.request(path, { headers: { cookie } }, env);
-      return {
-        status: response.status,
-        html: await response.text(),
-        headers: response.headers,
-        queries,
-      };
-    }
     const outcome = await resolveKitEventDetail({
       key: row.eventKey,
       path,

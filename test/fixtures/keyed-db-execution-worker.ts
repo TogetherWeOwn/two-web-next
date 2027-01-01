@@ -1,7 +1,8 @@
 import { Column, eq, getTableName, is } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { Hono } from "hono";
+import { requestContext } from "../../src/http/context";
+import type { Env } from "../../src/env";
 import { memberReadDb } from "../../src/db/member-reads";
 import { events, rsvps } from "../../src/db/admin-schema";
 import type { Db } from "../../src/db/index";
@@ -17,9 +18,8 @@ import type { AccessEntry } from "../../src/access-log";
 
 const viewer = "100000000000000102";
 const subject = "100000000000000101";
-const app = new Hono();
-app.get("/:mode", async (c) => {
-  const mode = c.req.param("mode");
+async function fetch(request: Request, env: Env) {
+  const mode = new URL(request.url).pathname.slice(1);
   let executions = 0;
   const entries: AccessEntry[] = [];
   const raw = drizzle.mock();
@@ -64,69 +64,68 @@ app.get("/:mode", async (c) => {
     .where(eq(users.id, subject));
   const prepared = query.prepare("prebuilt_workerd");
   const count = db.$count(users, eq(users.id, subject));
-  const router = new Hono();
-  router.use("*", (ctx, next) =>
-    memberReadBoundary(
-      ctx,
-      { viewer, resource: "member", action: "list", route: "fixture.existing" },
-      async (entry) => {
-        entries.push(entry);
-        return true;
-      },
-      next,
-    ),
+  const ctx = requestContext(request, { env });
+  await memberReadBoundary(
+    ctx,
+    { viewer, resource: "member", action: "list", route: "fixture.existing" },
+    async (entry) => {
+      entries.push(entry);
+      return true;
+    },
+    async () => {
+      if (mode.startsWith("prebuilt")) {
+        const read = () => (mode.includes("prepared") ? prepared.execute() : query);
+        await (mode.endsWith("keyed") ? keyedMemberRead(read) : read());
+      } else if (mode.startsWith("join-")) {
+        const table = mode === "join-alias-null" ? alias(joinAttempts, "attempt") : joinAttempts;
+        await keyedMemberRead(() =>
+          db
+            .select({
+              trace: table.requestId,
+              ...(mode === "join-missing" ? {} : { owner: table.discordId }),
+            })
+            .from(table),
+        );
+      } else if (mode === "users-null") {
+        await keyedMemberRead(() =>
+          db.select({ owner: users.id, name: users.username }).from(users),
+        );
+      } else if (mode === "profiles-null") {
+        await keyedMemberRead(() =>
+          db.select({ owner: profiles.userId, bio: profiles.bio }).from(profiles),
+        );
+      } else if (mode === "rsvps-null") {
+        await keyedMemberRead(() =>
+          db.select({ owner: rsvps.userId, status: rsvps.status }).from(rsvps),
+        );
+      } else if (mode.startsWith("alias")) {
+        const other = alias(users, "other");
+        await keyedMemberRead(() =>
+          db
+            .select({
+              viewerId: users.id,
+              name: other.username,
+              ...(mode === "alias-owned" ? { otherId: other.id } : {}),
+            })
+            .from(users)
+            .innerJoin(other, eq(other.id, subject))
+            .where(eq(users.id, viewer)),
+        );
+      } else if (mode === "cte") {
+        const change = db
+          .$with("change")
+          .as(db.update(events).set({ title: "mutated" }).returning({ id: events.id }));
+        await nonSensitiveRead("events", () => db.with(change).select().from(events));
+      } else if (mode === "count") {
+        await count;
+      }
+      bufferedMemberText(ctx, "workerd-private-name");
+    },
   );
-  router.get("/existing", async (ctx) => {
-    if (mode.startsWith("prebuilt")) {
-      const read = () => (mode.includes("prepared") ? prepared.execute() : query);
-      await (mode.endsWith("keyed") ? keyedMemberRead(read) : read());
-    } else if (mode.startsWith("join-")) {
-      const table = mode === "join-alias-null" ? alias(joinAttempts, "attempt") : joinAttempts;
-      await keyedMemberRead(() =>
-        db
-          .select({
-            trace: table.requestId,
-            ...(mode === "join-missing" ? {} : { owner: table.discordId }),
-          })
-          .from(table),
-      );
-    } else if (mode === "users-null") {
-      await keyedMemberRead(() => db.select({ owner: users.id, name: users.username }).from(users));
-    } else if (mode === "profiles-null") {
-      await keyedMemberRead(() =>
-        db.select({ owner: profiles.userId, bio: profiles.bio }).from(profiles),
-      );
-    } else if (mode === "rsvps-null") {
-      await keyedMemberRead(() =>
-        db.select({ owner: rsvps.userId, status: rsvps.status }).from(rsvps),
-      );
-    } else if (mode.startsWith("alias")) {
-      const other = alias(users, "other");
-      await keyedMemberRead(() =>
-        db
-          .select({
-            viewerId: users.id,
-            name: other.username,
-            ...(mode === "alias-owned" ? { otherId: other.id } : {}),
-          })
-          .from(users)
-          .innerJoin(other, eq(other.id, subject))
-          .where(eq(users.id, viewer)),
-      );
-    } else if (mode === "cte") {
-      const change = db
-        .$with("change")
-        .as(db.update(events).set({ title: "mutated" }).returning({ id: events.id }));
-      await nonSensitiveRead("events", () => db.with(change).select().from(events));
-    } else if (mode === "count") {
-      await count;
-    }
-    return bufferedMemberText(ctx, "workerd-private-name");
-  });
-  const response = await router.request("/existing");
+  const response = ctx.res;
   const copy = new Response(response.body, response);
   copy.headers.set("x-fixture-executions", String(executions));
   copy.headers.set("x-fixture-audit", JSON.stringify(entries));
   return copy;
-});
-export default app;
+}
+export default { fetch };

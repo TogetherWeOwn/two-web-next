@@ -1,28 +1,27 @@
-import { jsx } from "hono/jsx/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Session } from "../src/env";
-import { FALLBACK_INVITE, inviteDestination } from "../src/invite";
-import { Home, type Notice } from "../src/pages";
+import { FALLBACK_INVITE } from "../src/invite";
+import { createMemorySessionStore } from "../src/sessions";
+import { cookieFor, env, MEMBER, OUTSIDER } from "./helpers/member-data";
+import app from "./helpers/site-app";
 
-const member: Session = {
-  id: "member-1",
-  username: "Member",
-  avatar: null,
-  member: true,
-  moderator: false,
-};
-
-async function render(inviteUrl: string | undefined, session: Session | null, notice: Notice) {
-  return await jsx(Home, {
-    session,
-    notice,
-    inviteUrl,
-    appUrl: "https://next.example.test",
-    counts: { memberCount: null, onlineCount: null, ranks: [] },
-    upcomingEvents: [],
-    eventsUnavailable: false,
-    featured: [],
-  }).toString();
+async function render(
+  inviteUrl: string | undefined,
+  session: typeof MEMBER | null,
+  notice: "join_failed" | null,
+) {
+  const sessions = createMemorySessionStore();
+  const headers = session ? { cookie: await cookieFor(sessions, session) } : undefined;
+  const response = await app.request(
+    notice ? "/?n=join_failed" : "/",
+    { headers },
+    {
+      ...env,
+      SESSION_STORE: sessions,
+      DISCORD_INVITE_URL: inviteUrl,
+    },
+  );
+  expect(response.status).toBe(200);
+  return response.text();
 }
 
 const destinations = [
@@ -57,12 +56,11 @@ afterEach(() => vi.restoreAllMocks());
 
 describe.each([
   { name: "guest recovery", session: null, notice: "join_failed" as const, links: 0 },
-  { name: "member", session: member, notice: null, links: 1 },
-  { name: "member recovery", session: member, notice: "join_failed" as const, links: 1 },
+  { name: "member", session: MEMBER, notice: null, links: 1 },
+  { name: "member recovery", session: MEMBER, notice: "join_failed" as const, links: 1 },
 ])("Home invite policy: $name", ({ session, notice, links }) => {
   it.each(destinations)("uses the existing destination for $name", async ({ url }) => {
-    const destination = url === undefined ? FALLBACK_INVITE : inviteDestination(url);
-    if (url?.includes("?utm_source=web")) expect(destination).toBe(url);
+    const destination = url?.includes("?utm_source=web") ? url : FALLBACK_INVITE;
     const html = await render(url, session, notice);
     const inviteLinks = [
       ...html.matchAll(
@@ -78,7 +76,7 @@ describe.each([
 });
 
 it("normalizes the member invite link once", async () => {
-  await render("javascript:alert(1)", member, "join_failed");
+  await render("javascript:alert(1)", MEMBER, "join_failed");
   expect(console.warn).toHaveBeenCalledTimes(1);
   expect(console.warn).toHaveBeenCalledWith("invite.config.unusable", {
     exception: "InviteConfigError",
@@ -88,8 +86,8 @@ it("normalizes the member invite link once", async () => {
 
 it.each([
   { name: "guest", session: null, join: true },
-  { name: "signed-in nonmember", session: { ...member, member: false }, join: true },
-  { name: "member", session: member, join: false },
+  { name: "signed-in nonmember", session: OUTSIDER, join: true },
+  { name: "member", session: MEMBER, join: false },
 ])("preserves $name CTA visibility and recovery notice", async ({ session, join }) => {
   const html = await render(FALLBACK_INVITE, session, "join_failed");
   expect(html.includes('data-testid="join"')).toBe(join);
@@ -97,7 +95,7 @@ it.each([
   expect(html.includes('data-testid="signin"')).toBe(session === null);
   expect(html.includes('data-testid="home-events-join"')).toBe(session === null);
   expect(html).toContain(
-    "Signed in, but we couldn&#39;t add you to the Discord automatically. Use the invite link below.",
+    "Signed in, but we couldn't add you to the Discord automatically. Use the invite link below.",
   );
   expect(html).toContain("Join with an invite link instead");
   expect(html).not.toContain("data-island");

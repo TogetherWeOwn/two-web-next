@@ -7,7 +7,6 @@ import Tag from "../../web/src/lib/Tag.svelte";
 <LiveDot kind="presence" />
 <Tag>Neutral</Tag>
 <Tag variant="live" dot>Live</Tag>
-<Tag variant="you">You</Tag>
 <Tag variant="echo">Echo</Tag>
 <Tag variant="echo" dot={false}>Echo explicitly without dot</Tag>
 <Tag variant="ok">OK</Tag>

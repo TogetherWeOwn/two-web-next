@@ -16,7 +16,7 @@ The app writes ONE single-line JSON object on `console.error`, with
 | --- | --- | --- |
 | `error.alert` | An unexpected non-4xx error reached an HTTP error path, including a member-read refusal or locally handled profile-save failure (the response may remain 503) | `fingerprint` (`ErrorClass@/route/pattern`), `exception`, `error_class` (allowlisted class or `Error` in request scope), `method`, `route`, `build_sha`, `release`, optional `worker_version_id`, plus `request_id`, `status` and `duration_ms` when correlated with a request |
 | `queue.failing` | A job failed terminally or threw on its final attempt | `connection`, `queue`, `job`, `attempts`, `exception`, `error_class` (same value), `build_sha`, `release`, optional `worker_version_id`, plus `request_id`, `route` (job name), `status` (`failed`) and `duration_ms` when a request ID is available |
-| `scheduled.failing` | A scheduled reconcile or retention run failed (known cron only); pages directly without waiting for the crash-loop gate, which sparse cron invocations can never trip alone. Exception: a `model:prune` line with exception `PruneBatchCapError` means the pass committed but hit the per-pass batch ceiling with rows possibly pending — a backlog, not an outage. Exception: an `events:reconcile` line with exception `ReconcilePartialFailureError` means the pass committed with isolated dispatch failures while healthy keys still dispatched — a poison key, not an outage | `job` (`events:reconcile` or `model:prune`), `exception`, `error_class` (same class), `build_sha`, `release`. One line per failed invocation, no source-side mute; healthy runs, advisory-lock skips and unknown crons stay silent. A capped pass likewise pages once per pass, after the flight commits; only `PruneBatchCapError` pages for a committed pass, and a rolled-back pass pages only its real error. A resolved partial reconcile pass likewise pages once per pass, after the flight commits, with `ReconcilePartialFailureError`; the pass still resolves and the all-failed throw path keeps exactly its one real-class page. On a cap page, check that the next pass drains the remainder; pages on consecutive passes mean inflow above the ceiling. On a `ReconcilePartialFailureError` page, first check the same pass's `Event reconcile pass completed.` counts in the jobs Worker logs (failed > 0 with resynced/absorbed preserved); pages on consecutive passes mean a persisting poison key |
+| `scheduled.failing` | A scheduled reconcile or retention run failed (known cron only); pages directly without waiting for the crash-loop gate, which sparse cron invocations can never trip alone. Exception: a `model:prune` line with exception `PruneBatchCapError` means the pass committed but hit the per-pass batch ceiling with rows possibly pending — a backlog, not an outage. Exception: an `events:reconcile` line with exception `ReconcilePartialFailureError` means the pass committed with isolated dispatch failures while healthy keys still dispatched — a poison key, not an outage. A `leaderboard:hides` line means the bot did not accept the list of members hidden on the website; a list the bot already holds or refuses for a purged server does not page ([purged-server refusals](runbook-logs.md#purged-server-leaderboard-refusals)); reconcile still ran, the next run sends a fresh list, and the bot withholds `/leaderboard` and `/rank` from the first saved change it has not received. Rolling the jobs Worker back to a build without this job stops the list with no page; the bot withholds in the same way until a build with the job runs | `job` (`events:reconcile`, `leaderboard:hides` or `model:prune`), `exception`, `error_class` (same class), `build_sha`, `release`. One line per failed invocation, no source-side mute; healthy runs, advisory-lock skips and unknown crons stay silent. A capped pass likewise pages once per pass, after the flight commits; only `PruneBatchCapError` pages for a committed pass, and a rolled-back pass pages only its real error. A resolved partial reconcile pass likewise pages once per pass, after the flight commits, with `ReconcilePartialFailureError`; the pass still resolves and the all-failed throw path keeps exactly its one real-class page. On a cap page, check that the next pass drains the remainder; pages on consecutive passes mean inflow above the ceiling. On a `ReconcilePartialFailureError` page, first check the same pass's `Event reconcile pass completed.` counts in the jobs Worker logs (failed > 0 with resynced/absorbed preserved); pages on consecutive passes mean a persisting poison key |
 
 - The app mutes `error.alert` per `class@route` for five minutes. Client errors
   (404, 403, 429 and other 4xx) and `ZodError` stay silent. A thrown
@@ -88,7 +88,7 @@ events, malformed arguments, other Workers and recursive Tail logs are ignored.
 | Outbound field | Policy |
 | --- | --- |
 | `event` | Only the three critical event types |
-| `fingerprint` | Request: SHA-256 of the source fingerprint; queue: `queue.failing@JobClass`; scheduled: `scheduled.failing@events:reconcile` or `scheduled.failing@model:prune` |
+| `fingerprint` | Request: SHA-256 of the source fingerprint; queue: `queue.failing@JobClass`; scheduled: `scheduled.failing@events:reconcile`, `scheduled.failing@leaderboard:hides` or `scheduled.failing@model:prune` |
 | `script` | The exact allowlisted app script name from the trace (staging web, staging jobs, or production); the reliable environment discriminator |
 | `build_sha` | Optional: the deployed 40-hex source SHA, parsed from the trace's version tag when present (a bare SHA in staging, `<sha>-<run-id>-<attempt>` in production), else from the trace's own release-tagged log lines (only an exact 40-hex `build_sha` paired with an equal `release` passes — live traces do not populate the version tag, per the 2026-10-17 staging drill); anything else is omitted, never forwarded |
 | `logs` | Fixed dashboard path for that script: `Workers & Pages > <script> > Observability > Logs`; a navigation path, never a URL with parameters |
@@ -362,14 +362,17 @@ URL at `discord.com/api[/vN]/webhooks/<id>/<token>` is accepted. Invalid/unset
 configuration silently drops outbound work; it is not a successful probe.
 
 1. Deploy the Tail Worker **before** attaching the producer:
-   `npx wrangler deploy --config tail/wrangler.jsonc`.
+   `npx wrangler deploy --config tail/wrangler.jsonc --env=""`.
 2. The operator creates/selects the Discord channel/webhook out of band and,
    under the existing credential approval process, installs its secret with
-   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
+   `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc --env=""`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc`
-   after deploying the Tail Worker (staging no longer deploys on its own). That
+3. Deploy the app to staging by hand with `npm run deploy` after deploying the
+   Tail Worker (staging no longer deploys on its own). Run `npm ci` and
+   `npm ci --prefix web --include=dev` first, on a clean checkout. The command
+   uses `web/wrangler.staging.jsonc` and
+   [checks before traffic moves](jobs-handoff.md#rolling-back-with-stored-alerts). That
    Kit staging config attaches `tail_consumers: [{ service:
    "two-web-next-alerts" }]`. Do not deploy the Kit preview config as
    staging. CI dry-run builds both the staging Kit config and the preview config.
@@ -380,7 +383,7 @@ configuration silently drops outbound work; it is not a successful probe.
    webhook delivery evidence.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
-Merging to `main` deploys production, and `scripts/deploy.sh` checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
+A production deploy runs `scripts/deploy.sh`, which checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.
@@ -514,7 +517,7 @@ source traces or receipt streams; they may contain the invocation envelope.
 ## Rollback and containment
 
 Record the previous app **and Tail Worker** version IDs before deployment.
-For a code rollback use `npx wrangler rollback <previous-id>` for the app and
+For a code rollback use `scripts/rollback.sh production web <previous-id>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
 `cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail

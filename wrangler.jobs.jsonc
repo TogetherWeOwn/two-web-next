@@ -25,7 +25,7 @@
   // Versions with the same commit SHA as the web Worker.
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Holds the bot's live picture of the server for the web Worker, which binds it
-  // as LIVE_HUB. It lives here because a version upload cannot add a class.
+  // as LIVE_HUB.
   "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
   // Preserve operator-set vars across redeploys; secrets are retained by
   // Wrangler separately and never live in this file.
@@ -193,6 +193,7 @@
       "observability": {
         "enabled": true,
         "redact_query_string": true,
+        "issues": { "enabled": true },
         "logs": {
           "enabled": true,
           "head_sampling_rate": 0.5,

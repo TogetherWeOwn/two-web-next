@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import app from "../src/index";
+import app from "./app";
 import { parseArgs, runChecks } from "../ci/cutover-check.mjs";
 
 const leaves = ["/about", "/faq", "/rules", "/privacy"];

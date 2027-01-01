@@ -375,6 +375,7 @@ export const ALERT_ROUTES = new Set([
   "/join/callback",
   "/join/discord",
   "/join.md",
+  "/leaderboards/discord-sync",
   "/leaderboards/members",
   "/llms.txt",
   "/login",
@@ -404,7 +405,7 @@ export const ALERT_ROUTES = new Set([
   "/version",
 ]);
 const JOB_NAMES = new Set(["SyncEventToDiscord", "CallInternalAction", "AlertProbe"]);
-const SCHEDULED_JOBS = new Set(["events:reconcile", "model:prune"]);
+const SCHEDULED_JOBS = new Set(["events:reconcile", "leaderboard:hides", "model:prune"]);
 const EXCEPTION_CLASS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export type AlertSummary = {
@@ -1038,23 +1039,36 @@ export class AlertAggregator {
 }
 
 export class DeliveryMute {
-  private readonly sent = new Map<string, number>();
-  private readonly pending = new Map<string, number>();
+  // Traces can arrive out of order, so a later page cannot expire an earlier one.
+  private readonly sent: { key: string; at: number }[] = [];
+  private readonly pending = new Set<{ key: string; at: number; delayed: boolean }>();
   constructor(private readonly now: () => number = Date.now) {}
   begin(key: string, sourceTimestamp = this.now()): boolean {
-    const t = sourceTimestamp;
-    if (this.pending.has(key) || t - (this.sent.get(key) ?? -Infinity) < MUTE_MS) return false;
-    for (const [k, at] of this.sent) if (t - at >= MUTE_MS) this.sent.delete(k);
     if (this.pending.size >= MAX_TRACKED) return false;
-    this.pending.set(key, t);
+    const withinWindow = (at: number) => Math.abs(sourceTimestamp - at) < MUTE_MS;
+    // A trace older than an already delivered page must not hold up the next pass.
+    for (const entry of this.pending) {
+      if (entry.key === key && (!entry.delayed || withinWindow(entry.at))) return false;
+    }
+    let delayed = false;
+    for (const entry of this.sent) {
+      if (entry.key !== key) continue;
+      if (withinWindow(entry.at)) return false;
+      if (entry.at > sourceTimestamp) delayed = true;
+    }
+    this.pending.add({ key, at: sourceTimestamp, delayed });
     return true;
   }
-  finish(key: string, delivered: boolean): void {
-    const at = this.pending.get(key);
-    this.pending.delete(key);
-    if (!delivered || at === undefined) return;
-    if (this.sent.size >= MAX_TRACKED) this.sent.delete(this.sent.keys().next().value!);
-    this.sent.set(key, at);
+  finish(key: string, delivered: boolean, sourceTimestamp?: number): void {
+    for (const entry of this.pending) {
+      if (entry.key !== key || (sourceTimestamp !== undefined && entry.at !== sourceTimestamp))
+        continue;
+      this.pending.delete(entry);
+      if (!delivered) return;
+      if (this.sent.length >= MAX_TRACKED) this.sent.shift();
+      this.sent.push({ key, at: entry.at });
+      return;
+    }
   }
 }
 
@@ -1678,7 +1692,7 @@ export function createTailWorker(
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
             const { delivered, receipt } = await deliver(url, alert, env.UPTIME_URL);
-            mute.finish(key, delivered);
+            mute.finish(key, delivered, muteAt);
             sink(
               JSON.stringify({
                 ...alert,

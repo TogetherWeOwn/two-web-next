@@ -1,6 +1,4 @@
-import type { Context } from "hono";
-import { deleteCookie } from "hono/cookie";
-import { serializeSigned } from "hono/utils/cookie";
+import { clearedCookieHeader, signedCookieHeader } from "./http/signed-cookie";
 import type { Db } from "./db/index";
 import type { Env } from "./env";
 import { alertRequestError } from "./alerts";
@@ -15,9 +13,10 @@ import {
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { safeNext } from "./join/service";
 import { SPARKS_FILTER_ERROR } from "./leaderboards/captions";
+import { HIDES_APPLIED } from "./leaderboards/gate";
+import { loadEventsRanking } from "./leaderboards/hidden";
 import {
   boardRows,
-  loadMemberRanking,
   parseActivityParam,
   parseScopeParam,
   type BoardRow,
@@ -39,7 +38,7 @@ export type LoadRanking = (
   game: string | null,
   scope?: "overall" | "relative",
   viewerId?: string,
-) => Promise<RankedMember[]>;
+) => Promise<RankedMember[] | null>;
 
 export type { BoardViewEntry, QueueBoardView, RecordBoardView };
 
@@ -91,13 +90,6 @@ export function membersGuestBounce(
   return err;
 }
 
-const intendedCookieOpts = {
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  sameSite: "Lax",
-} as const;
-
 async function guestIntendedCookie(
   url: string | undefined,
   secret: unknown,
@@ -113,28 +105,10 @@ async function guestIntendedCookie(
   }
   if (dest) {
     try {
-      return await serializeSigned(LOGIN_INTENDED_COOKIE, dest, secret, {
-        ...intendedCookieOpts,
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
+      return await signedCookieHeader(LOGIN_INTENDED_COOKIE, dest, secret, JOURNEY_TTL_SECONDS);
     } catch {}
   }
-  return clearIntendedCookie();
-}
-
-function clearIntendedCookie(): string {
-  let cleared = "";
-  deleteCookie(
-    {
-      req: { raw: { headers: new Headers() } },
-      header: (name: string, value: string) => {
-        if (name.toLowerCase() === "set-cookie") cleared = value;
-      },
-    } as unknown as Context,
-    LOGIN_INTENDED_COOKIE,
-    { ...intendedCookieOpts },
-  );
-  return cleared;
+  return clearedCookieHeader(LOGIN_INTENDED_COOKIE);
 }
 
 export function membersForbidden(): Error & { status: number } {
@@ -165,7 +139,7 @@ function reportBoardFailure(err: unknown, args: MembersBoardArgs): never {
 }
 
 function refuseWithNoStore(args: MembersBoardArgs, err: Error & { status: number }): never {
-  args.setHeaders({ "cache-control": "private, no-store" });
+  args.setHeaders({ "cache-control": "private, no-store", ...HIDES_APPLIED });
   throw err;
 }
 
@@ -212,7 +186,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
     db = await args.dbForFn({ env: args.env });
     ranked = sparks
       ? await (args.loadSparksRankingFn ?? loadSparksRanking)(args.env, db)
-      : await (args.loadRankingFn ?? loadMemberRanking)(
+      : await (args.loadRankingFn ?? ((...ranking) => loadEventsRanking(args.env, ...ranking)))(
           db,
           season,
           activity.game,
@@ -246,7 +220,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
       args.requestId,
     );
   } catch {}
-  args.setHeaders({ "cache-control": "private, no-store" });
+  args.setHeaders({ "cache-control": "private, no-store", ...(ranked && HIDES_APPLIED) });
   return {
     sparks,
     season: season.label,

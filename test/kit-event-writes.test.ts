@@ -1,14 +1,11 @@
-import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Db } from "../src/db/index";
 import type { Env, Session } from "../src/env";
 import { fetchKitEventWrite, refuseKitEventWriteOrigin } from "../src/events/kit-event-write-fetch";
 import { KIT_EVENT_WRITE_ROUTES } from "../src/events/kit-event-write-routes";
-import { registerRsvpRoutes } from "../src/events/routes-rsvp";
 import type { QueueMessage } from "../src/jobs/types";
 import { dispatchHookRequest, type HookEventLike } from "../src/route-ownership";
-import { sameOrigin } from "../src/same-origin";
 import { fakeRsvpDb } from "./helpers/fake-rsvp-db";
 
 vi.mock("../src/jobs/worker", () => ({
@@ -30,7 +27,7 @@ const MEMBER: Session = {
   moderator: false,
 };
 
-function fixture(flag: string | null = "true") {
+function fixture() {
   const transaction = vi.fn<Db["transaction"]>(() => {
     throw new Error("unexpected transaction");
   });
@@ -44,10 +41,6 @@ function fixture(flag: string | null = "true") {
     SYNC_EVENT_QUEUE: { send: queueSend },
     THROTTLE_STORE: moderatorThrottle,
   } as unknown as Env;
-  const hono = new Hono<{ Bindings: Env }>();
-  hono.use("*", sameOrigin);
-  registerRsvpRoutes(hono, session);
-  const honoFetch = vi.fn(async (request: Request) => hono.fetch(request, env));
   const resolve = vi.fn((event: HookEventLike) => {
     const locals = event.locals as { requestId?: string };
     return fetchKitEventWrite(event.request, env, locals.requestId, session);
@@ -60,7 +53,6 @@ function fixture(flag: string | null = "true") {
     queueSend,
     session,
     moderatorThrottle,
-    honoFetch,
     resolve,
     readKitPageSession,
     request(request: Request, id: string) {
@@ -68,12 +60,12 @@ function fixture(flag: string | null = "true") {
         { request, url: new URL(request.url), route: { id } },
         {
           appUrl: APP_URL,
-          honoFetch,
+          publicEnv: env,
           resolve,
           sessionFor: readKitPageSession,
           apiFamilies: [
             {
-              flag: flag ?? undefined,
+              flag: "true",
               routes: KIT_EVENT_WRITE_ROUTES,
               crossOriginRefusal: (request, requestId) =>
                 refuseKitEventWriteOrigin(request, env, requestId),
@@ -93,21 +85,6 @@ function form(path: string, method: string, body: string, headers?: HeadersInit)
 }
 
 describe("Kit event-write admission", () => {
-  it.each([null, "", "false", "TRUE"])(
-    "hands the unread write to Hono for flag %j",
-    async (flag) => {
-      const f = fixture(flag);
-      f.session.mockResolvedValueOnce({ ...MEMBER, member: false });
-      const request = form(JSON_RSVP, "PUT", "status=going");
-      const response = await f.request(request, "/events/[key]/rsvp");
-      expect(response.status).toBe(403);
-      expect(response.headers.get("x-two-renderer")).toBeNull();
-      expect(f.honoFetch).toHaveBeenCalledExactlyOnceWith(request);
-      expect(f.resolve).not.toHaveBeenCalled();
-      expect(f.readKitPageSession).not.toHaveBeenCalled();
-    },
-  );
-
   it.each(["GET", "HEAD", "OPTIONS", "POST", "PATCH", "PROPFIND"])(
     "%s keeps the fixed RSVP Allow and Accept contract",
     async (method) => {
@@ -135,7 +112,6 @@ describe("Kit event-write admission", () => {
       }
       expect(f.session).not.toHaveBeenCalled();
       expect(f.transaction).not.toHaveBeenCalled();
-      expect(f.honoFetch).not.toHaveBeenCalled();
     },
   );
 
@@ -193,25 +169,22 @@ describe("Kit event-write admission", () => {
     expect(response.headers.get("x-two-renderer")).toBe("kit");
     expect(request.bodyUsed).toBe(false);
     expect(f.resolve).not.toHaveBeenCalled();
-    expect(f.honoFetch).not.toHaveBeenCalled();
     expect(f.session).not.toHaveBeenCalled();
     expect(f.transaction).not.toHaveBeenCalled();
   });
 
-  it("matches the Hono no-JS refusal at the cap without entering the transaction", async () => {
+  it("preserves the no-JS refusal at the cap without entering the transaction", async () => {
     const f = fixture();
     const body = "status=going&attendees=2&padding=".padEnd(BODY_LIMIT_BYTES.action, "x");
     const path = `${FORM_RSVP}?attendees=2`;
     f.session.mockResolvedValue({ ...MEMBER, member: false });
     const request = () => form(path, "POST", body, { accept: "text/html" });
     const kit = await f.request(request(), "/e/[key]/rsvp");
-    const hono = await f.honoFetch(request());
     expect(kit.status).toBe(403);
     expect(kit.headers.get("content-type")).toContain("text/html");
     const html = await kit.text();
     expect(html).toContain(`href="/e/${KEY}?attendees=2"`);
-    expect(html).toBe(await hono.text());
-    expect(f.session).toHaveBeenCalledTimes(2);
+    expect(f.session).toHaveBeenCalledOnce();
     expect(f.transaction).not.toHaveBeenCalled();
     expect(f.queueSend).not.toHaveBeenCalled();
   });

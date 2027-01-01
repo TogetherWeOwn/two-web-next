@@ -44,7 +44,7 @@ export function eventMarkdown(kind: "collection" | "detail"): RequestHandler {
 
 export function kitEventMarkdownFamily() {
   return {
-    flag: env.KIT_ROUTE_EVENT_MARKDOWN,
+    flag: "true",
     routes: KIT_EVENT_MARKDOWN_ROUTES,
     legacySuffix: {
       path: EVENT_MARKDOWN_PATH,

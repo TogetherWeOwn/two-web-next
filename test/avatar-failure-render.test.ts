@@ -1,13 +1,14 @@
+import { renderEventPage } from "./helpers/event-pages";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { EventPage } from "../src/events/pages";
+
 import type { PublicEvent } from "../src/events/reads";
 import { PROFILE_AVATAR_TESTID, profileAvatarSrcset } from "../src/islands/contracts";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
@@ -101,7 +102,7 @@ async function setup() {
       joinedAt: new Date("2024-04-01T00:00:00Z"),
     },
   ]);
-  const app = profilesApp({
+  const app = profilePages({
     sessionStore: sessions,
     store,
     stats: async () => null,
@@ -183,13 +184,13 @@ describe("avatar load-failure fallback render", () => {
     expect(html).toContain(`src="${expected.src}"`);
     expect(html).toContain(`srcset="${expected.srcset}"`);
     expect(html).toContain('alt="" width="64" height="64" loading="eager"');
-    expect(html).toContain(
-      '<span data-avatar-initial="" class="avatar-initial" hidden="">AL</span>',
+    expect(html).toMatch(
+      /<span data-avatar-initial="" class="avatar-initial[^"]*" hidden="">AL<\/span>/,
     );
-    expect(html).toContain('<script src="/islands/avatar.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/avatar.js" defer></script>');
     expect(html).not.toMatch(/\son(?:error|load)=/i);
     expect(html).toContain('data-testid="profile-name"');
-    expect(html).toContain('data-testid="profile-handle">@alice');
+    expect(html).toMatch(/data-testid="profile-handle"[^>]*>@alice/);
   });
 
   it("member page SSR matches the profile fallback markup", async () => {
@@ -200,13 +201,13 @@ describe("avatar load-failure fallback render", () => {
     );
     expect(html).toContain(`src="${expected.src}"`);
     expect(html).toContain(`srcset="${expected.srcset}"`);
-    expect(html).toContain(
-      '<span data-avatar-initial="" class="avatar-initial" hidden="">BO</span>',
+    expect(html).toMatch(
+      /<span data-avatar-initial="" class="avatar-initial[^"]*" hidden="">BO<\/span>/,
     );
-    expect(html).toContain('<script src="/islands/avatar.js" defer=""></script>');
+    expect(html).toContain('<script src="/islands/avatar.js" defer></script>');
     expect(html).not.toMatch(/\son(?:error|load)=/i);
     expect(html).toContain('data-testid="profile-name"');
-    expect(html).toContain('data-testid="profile-handle">@bob');
+    expect(html).toMatch(/data-testid="profile-handle"[^>]*>@bob/);
   });
 
   it("a load failure swaps to the initial while the name/handle row stays put", async () => {
@@ -220,7 +221,7 @@ describe("avatar load-failure fallback render", () => {
     expect(avatar.image.hidden).toBe(true);
     expect(avatar.initial.hidden).toBe(false);
     expect(before).toContain('data-testid="profile-name"');
-    expect(before).toContain('data-testid="profile-handle">@alice');
+    expect(before).toMatch(/data-testid="profile-handle"[^>]*>@alice/);
     expect(before).not.toContain("broken-image");
   });
 
@@ -231,18 +232,16 @@ describe("avatar load-failure fallback render", () => {
     expect(avatar.initial.hidden).toBe(true);
   });
 
-  it("event attendee list is initial-only: no img to break, link and mark preserved", () => {
-    const html = EventPage({
+  it("event attendee list is initial-only: no img to break, link and mark preserved", async () => {
+    const html = await renderEventPage({
       e: eventFixture(),
-      neighbors: { previous: null, next: null },
-      related: [],
+      member: true,
       attendees: [
         { id: ALICE_ID, name: "alice" },
         { id: BOB_ID, name: "bob" },
       ],
       appUrl: APP_URL,
-      jsonLd: "{}",
-    })!.toString() as string;
+    });
     expect(html).toContain('data-testid="event-attendees"');
     expect(html).toContain('<ul class="event-attendee-grid">');
     expect(html).toContain('<span class="event-attendee-mark" aria-hidden="true">a</span>');

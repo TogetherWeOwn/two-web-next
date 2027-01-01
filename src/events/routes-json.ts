@@ -1,9 +1,9 @@
 import { dbFor } from "../admin/db";
 import type { Session } from "../env";
-import { honoReadWire, type EventReadWire } from "./read-request";
+import { type EventReadWire } from "./read-request";
 import { FACEBOOK_EVENT_SOURCE } from "./campaign-links";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
-import { KIT_EVENT_COLLECTION_ROUTE } from "./kit-json-routes";
+
 import { getPublicEvent, JSON_DEFAULT_LIMIT, JSON_MAX_LIMIT, listJson } from "./reads";
 import { waitlistPosition } from "./waitlist";
 import type { PublicEventCollectionDto } from "../public-data/contracts";
@@ -13,8 +13,6 @@ import {
   eventJson,
   jsonResponse,
   jsonSession,
-  type App,
-  type SessionReader,
 } from "./routes-shared";
 
 export async function eventDetailJson(
@@ -100,10 +98,4 @@ export async function eventCollectionJson(
     },
   };
   return jsonResponse(c, response);
-}
-
-export function registerJsonRoutes(app: App, readFragmentSession: SessionReader): void {
-  app.get(KIT_EVENT_COLLECTION_ROUTE.path, (c) =>
-    eventCollectionJson(honoReadWire(c), () => readFragmentSession(c)),
-  );
 }

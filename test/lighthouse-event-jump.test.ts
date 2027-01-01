@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixtureEnvForRequest } from "../ci/lighthouse-worker";
+import { fixtureEnvForRequest } from "../ci/lighthouse-fixture";
 import { fixtureKey } from "../ci/lighthouse-paths";
 import type { Db } from "../src/db/index";
 import { rankUpcoming } from "../src/events/reads";

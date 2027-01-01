@@ -1,6 +1,5 @@
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import {
   createEvent,
   createFeatured,
@@ -143,8 +142,7 @@ afterEach(() => {
 async function post(path: string, accept: string, withDb: boolean) {
   const sessions = createMemorySessionStore();
   const cookie = await cookieFor(sessions, MODERATOR);
-  const app = new Hono<{ Bindings: Env }>();
-  app.route("/admin", adminApp({ sessionStore: sessions }));
+  const app = adminApp({ sessionStore: sessions });
   return app.request(
     path,
     {
@@ -222,7 +220,11 @@ describe("malformed admin multipart refuses before any write", () => {
     const response = await post(path, "application/json", true);
     expect(response.status).toBe(400);
     expect(response.headers.get("content-type")).toContain("application/json");
-    expect(await response.json()).toEqual({ error: "bad_request", message: expect.any(String) });
+    expect(await response.json()).toEqual({
+      request_id: response.headers.get("x-request-id"),
+      error: "bad_request",
+      message: expect.any(String),
+    });
     privateNoStore(response);
   });
 });

@@ -21,20 +21,13 @@ or {
     ! $body <: `new Response($_.subarray($...))`,
     // Pages this app rendered, one local buffer, and two replies with no body stream. Add nothing else.
     ! or {
-      and {
-        $filename <: r".*/src/(?:auth-status|webmcp-pilot)\.ts",
-        $read <: `c.res.clone().text()`
-      },
+      and { $filename <: r".*/src/auth-status\.ts", $read <: `c.res.clone().text()` },
       and {
         $filename <: r".*/src/kit-(?:past-)?events\.ts",
         $read <: `cleanResponse.clone().text()`
       },
       and {
-        $filename <: r".*/src/events/routes-calendar\.tsx",
-        $read <: `pastResponse.clone().text()`
-      },
-      and {
-        $filename <: r".*/src/(?:events/routes-calendar\.tsx|freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|write-recovery\.tsx)",
+        $filename <: r".*/src/(?:freeze-banner\.ts|kit-worker-response\.ts|route-ownership\.ts|webmcp-pilot\.ts|write-recovery\.tsx)",
         $read <: `response.clone().text()`
       },
       and {
@@ -50,7 +43,6 @@ or {
       r".*/bin/json-smoke\.mjs",
       r".*/bin/smoke\.mjs",
       r".*/ci/check-auth-perf\.mjs",
-      r".*/ci/gradual-promote-proof/probe\.mjs",
       r".*/ci/kit-client-ratchet\.mjs",
       r".*/ci/kit-offline-browser\.mjs",
       r".*/ci/kit-parity-gates\.mjs",
@@ -88,10 +80,7 @@ or {
       r".*/bin/version-check\.mjs",
       r".*/ci/check-auth-perf\.mjs",
       r".*/ci/check-production-triggers\.mjs",
-      r".*/ci/db-readiness-projection\.mjs",
       r".*/ci/github-metadata-json\.mjs",
-      r".*/ci/kit-cutover-evidence\.mjs",
-      r".*/ci/kit-cutover-staging\.mjs",
       r".*/ci/post-deploy-watch\.mjs",
       r".*/ci/production-deploy-gate\.mjs",
       r".*/ci/rollback-target\.mjs",

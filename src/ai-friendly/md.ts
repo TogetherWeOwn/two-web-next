@@ -10,12 +10,12 @@ import {
 import { CROSSPLAY_ORIGIN, PAGE_DESCRIPTIONS, canonicalUrl } from "../seo";
 import { DEALS_MARKDOWN_PATH } from "../games/routes";
 import { effectiveZone, formatEventWhen as mdDetailInstant } from "../events/date-format";
-import { fmt } from "../events/pages-shared";
+import { fmt } from "../events/date-format";
 import { POLICY_VERSION } from "../privacy";
 import { POLICY_MARKDOWN } from "../privacy-content";
 import { TERMS_DESCRIPTION } from "./terms";
 import { FAQS } from "../faq-content";
-import { JOIN_INTRO } from "../screens/join";
+import { JOIN_INTRO } from "../home-copy";
 import { RULES, RULES_INTRO } from "../rules-content";
 import {
   OPEN_LOBBY_EXAMPLE,
@@ -30,7 +30,8 @@ export const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 
 export const STATIC_MD_CACHE = "public, max-age=3600";
 
-export const FEED_MD_CACHE = "public, max-age=300";
+export const FEED_MD_MAX_AGE = 300;
+export const FEED_MD_CACHE = `public, max-age=${FEED_MD_MAX_AGE}`;
 
 export interface MdEvent {
   eventKey: string;

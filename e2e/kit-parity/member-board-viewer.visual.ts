@@ -146,103 +146,96 @@ type ScrolledBoard = {
   menuHit?: boolean;
 };
 
-for (const twin of ["hono", "kit"] as const) {
-  for (const scope of ["overall", "relative"] as const) {
-    for (const viewport of viewports) {
-      for (const forcedColors of ["none", "active"] as const) {
-        const label = `${twin}-${scope}-${viewport.name}-${forcedColors}`;
-        test(`${label}: viewer marker, readable scrolled header and visual baseline`, async ({
-          browser,
-        }) => {
-          const context = await browser.newContext({ viewport, forcedColors });
-          try {
-            await context.route("**/*", (route) => route.abort("blockedbyclient"));
-            const page = await context.newPage();
-            await page.setContent(memberBoardDocument(twin, scope));
-            const viewer = page.locator('tbody tr[aria-current="true"]');
-            await expect(viewer).toHaveCount(1);
-            await expect(viewer).toContainText(VIEWER);
-            const marker = await page.evaluate<{ visible: boolean; nonColor: boolean }>(
-              markerProbe,
-            );
+for (const scope of ["overall", "relative"] as const) {
+  for (const viewport of viewports) {
+    for (const forcedColors of ["none", "active"] as const) {
+      const label = `kit-${scope}-${viewport.name}-${forcedColors}`;
+      test(`${label}: viewer marker, readable scrolled header and visual baseline`, async ({
+        browser,
+      }) => {
+        const context = await browser.newContext({ viewport, forcedColors });
+        try {
+          await context.route("**/*", (route) => route.abort("blockedbyclient"));
+          const page = await context.newPage();
+          await page.setContent(memberBoardDocument("kit", scope));
+          const viewer = page.locator('tbody tr[aria-current="true"]');
+          await expect(viewer).toHaveCount(1);
+          await expect(viewer).toContainText(VIEWER);
+          const marker = await page.evaluate<{ visible: boolean; nonColor: boolean }>(markerProbe);
+          expect
+            .soft(marker.visible, `${label}: viewer needs a visible marker, not aria-current alone`)
+            .toBe(true);
+          if (forcedColors === "active") {
             expect
-              .soft(
-                marker.visible,
-                `${label}: viewer needs a visible marker, not aria-current alone`,
-              )
+              .soft(marker.nonColor, `${label}: forced colors needs a distinct outline/border`)
               .toBe(true);
-            if (forcedColors === "active") {
-              expect
-                .soft(marker.nonColor, `${label}: forced colors needs a distinct outline/border`)
-                .toBe(true);
-            }
+          }
 
-            await expect(page.locator("table").filter({ has: viewer })).toHaveCount(1);
-            const scrolled = await page.evaluate<ScrolledBoard>(scrollProbe);
-            if (twin === "kit" && viewport.name === "mobile") {
-              expect.soft(scrolled.menuHit, "Menu remains reachable while scrolling").toBe(true);
-              for (const header of scrolled.headers) {
-                expect
-                  .soft(header.top, "Board headings clear the compact site header")
-                  .toBeGreaterThanOrEqual(Math.max(60, scrolled.shellBottom));
-              }
-            }
-            expect(
-              scrolled.moved,
-              `${label}: fixture must actually scroll body rows`,
-            ).toBeGreaterThan(80);
-            expect(
-              scrolled.tableBottom,
-              `${label}: still scrolling within the table`,
-            ).toBeGreaterThan(scrolled.top + 50);
-            expect(scrolled.headers.length).toBeGreaterThan(0);
+          await expect(page.locator("table").filter({ has: viewer })).toHaveCount(1);
+          const scrolled = await page.evaluate<ScrolledBoard>(scrollProbe);
+          if (viewport.name === "mobile") {
+            expect.soft(scrolled.menuHit, "Menu remains reachable while scrolling").toBe(true);
             for (const header of scrolled.headers) {
               expect
-                .soft(header.top, `${label}: header must remain inside the visible scrollport`)
-                .toBeGreaterThanOrEqual(scrolled.top - 1);
-              expect
-                .soft(header.bottom, `${label}: readable header after scroll`)
-                .toBeGreaterThan(scrolled.top + 10);
-              expect(header.text).not.toBe("");
+                .soft(header.top, "Board headings clear the compact site header")
+                .toBeGreaterThanOrEqual(Math.max(60, scrolled.shellBottom));
             }
-            if (forcedColors === "none") {
-              const backgrounds = await page.evaluate<string[]>(headerBackgroundProbe);
-              expect(backgrounds.length).toBeGreaterThan(0);
-              for (const background of backgrounds) {
-                const parts =
-                  background
-                    .match(/^rgba?\(([^)]+)\)$/)?.[1]
-                    ?.split(",")
-                    .map((part) => part.trim()) ?? [];
-                const alpha =
-                  parts.length === 4
-                    ? Number.parseFloat(parts[3] ?? "0")
-                    : parts.length === 3
-                      ? 1
-                      : 0;
-                expect
-                  .soft(alpha, `${label}: sticky header must be opaque, got ${background}`)
-                  .toBe(1);
-              }
-            }
-            expect
-              .soft(
-                await page.locator("html").evaluate((element) => element.scrollWidth),
-                `${label}: no mobile document overflow`,
-              )
-              .toBeLessThanOrEqual(viewport.width);
-            await expect(viewer).toBeInViewport();
-
-            await expect.soft(page).toHaveScreenshot(`member-board-viewer-${label}.png`, {
-              fullPage: false,
-              animations: "disabled",
-              caret: "hide",
-            });
-          } finally {
-            await context.close();
           }
-        });
-      }
+          expect(
+            scrolled.moved,
+            `${label}: fixture must actually scroll body rows`,
+          ).toBeGreaterThan(80);
+          expect(
+            scrolled.tableBottom,
+            `${label}: still scrolling within the table`,
+          ).toBeGreaterThan(scrolled.top + 50);
+          expect(scrolled.headers.length).toBeGreaterThan(0);
+          for (const header of scrolled.headers) {
+            expect
+              .soft(header.top, `${label}: header must remain inside the visible scrollport`)
+              .toBeGreaterThanOrEqual(scrolled.top - 1);
+            expect
+              .soft(header.bottom, `${label}: readable header after scroll`)
+              .toBeGreaterThan(scrolled.top + 10);
+            expect(header.text).not.toBe("");
+          }
+          if (forcedColors === "none") {
+            const backgrounds = await page.evaluate<string[]>(headerBackgroundProbe);
+            expect(backgrounds.length).toBeGreaterThan(0);
+            for (const background of backgrounds) {
+              const parts =
+                background
+                  .match(/^rgba?\(([^)]+)\)$/)?.[1]
+                  ?.split(",")
+                  .map((part) => part.trim()) ?? [];
+              const alpha =
+                parts.length === 4
+                  ? Number.parseFloat(parts[3] ?? "0")
+                  : parts.length === 3
+                    ? 1
+                    : 0;
+              expect
+                .soft(alpha, `${label}: sticky header must be opaque, got ${background}`)
+                .toBe(1);
+            }
+          }
+          expect
+            .soft(
+              await page.locator("html").evaluate((element) => element.scrollWidth),
+              `${label}: no mobile document overflow`,
+            )
+            .toBeLessThanOrEqual(viewport.width);
+          await expect(viewer).toBeInViewport();
+
+          await expect.soft(page).toHaveScreenshot(`member-board-viewer-${label}.png`, {
+            fullPage: false,
+            animations: "disabled",
+            caret: "hide",
+          });
+        } finally {
+          await context.close();
+        }
+      });
     }
   }
 }

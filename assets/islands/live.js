@@ -84,8 +84,10 @@ async function refresh(rev) {
         headers: { accept: "text/html", "x-two-island": LIVE_ISLAND },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!response.ok || response.redirected) throw new Error("Page unavailable");
+      if (!response.ok || response.redirected) throw new Error();
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      // A newer notice makes this response unsafe to apply.
+      if (target !== wanted) continue;
       for (const part of all("[data-live]")) {
         const next = page.querySelector(`[data-live="${part.dataset.live}"]`);
         if (!part.isConnected) continue;

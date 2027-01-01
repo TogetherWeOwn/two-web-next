@@ -4,11 +4,11 @@
 // route-inventory: PATCH /members/:user
 // route-inventory: POST /members/:user
 
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
-import { profilesApp } from "../src/profiles/routes";
+import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 import {
   createMemorySessionStore,
@@ -78,7 +78,9 @@ async function expectBranded503(res: Response, label: string, bareCopy: string):
   expect(res.headers.get("content-type") ?? "", label).toContain("text/html");
   const body = await res.text();
   expect(body.trim(), label).not.toBe(bareCopy);
-  expect(body, label).not.toContain("Member data is temporarily unavailable.");
+  expect(body.match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0], label).not.toContain(
+    "Member data is temporarily unavailable.",
+  );
   expect(body, label).toContain("We will be right back");
   expect(body, label).toContain('data-testid="error-invite"');
   expect(body, label).toContain('href="/join"');
@@ -108,7 +110,7 @@ const seedMembers = (): MemberView[] => [
 function outageProfileHarness() {
   const sessions = createMemorySessionStore();
   const sinkCalls: unknown[] = [];
-  const profileApp = profilesApp({
+  const profileApp = profilePages({
     sessionStore: sessions,
     accessLog: async (entry) => {
       sinkCalls.push(entry);
@@ -122,7 +124,7 @@ function writeProfileHarness() {
   const sessions = createMemorySessionStore();
   const store = createMemoryProfileStore(seedMembers());
   const sinkCalls: unknown[] = [];
-  const profileApp = profilesApp({
+  const profileApp = profilePages({
     sessionStore: sessions,
     store,
     accessLog: async (entry) => {

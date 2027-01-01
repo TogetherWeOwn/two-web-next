@@ -1,13 +1,9 @@
-import type { Context } from "hono";
-import type { Env } from "../env";
 import type { EventReadWire } from "../events/read-request";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   type PublicDataErrorCode,
   type PublicDataErrorDto,
 } from "./contracts";
-
-type Ctx = Context<{ Bindings: Env }>;
 
 export function apiError(
   c: Pick<EventReadWire, "requestId" | "json">,
@@ -33,9 +29,9 @@ export function isPublicApiPath(path: string): boolean {
   return path === "/api/public" || path.startsWith("/api/public/");
 }
 
-export function publicApiNotFound(c: Ctx): Response {
+export function publicApiNotFound(requestId: string | undefined): Response {
   return apiError(
-    { requestId: c.get("requestId"), json: c.json },
+    { requestId, json: (body, status, headers) => Response.json(body, { status, headers }) },
     "not_found",
     "No such API path.",
     404,

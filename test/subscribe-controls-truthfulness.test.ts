@@ -12,7 +12,7 @@ import {
   type Surface,
 } from "./helpers/calendar-subscription-fixture";
 
-const TRUTH_SURFACES = ["hono-calendar", "hono-archive", "kit-archive"] as const;
+const TRUTH_SURFACES = ["kit-calendar", "kit-archive"] as const;
 type TruthSurface = (typeof TRUTH_SURFACES)[number];
 
 function textOutsideTags(fragment: string, tagReplacement = "") {
@@ -135,7 +135,6 @@ async function toastManualCopy() {
 
 let fixture: Awaited<ReturnType<typeof subscriptionFixture>> | undefined;
 const pages = {} as Record<TruthSurface, string>;
-let faqHono = "";
 let faqKit = "";
 
 beforeAll(async () => {
@@ -145,8 +144,7 @@ beforeAll(async () => {
     expect(response.status).toBe(200);
     pages[surface] = await response.text();
   }
-  faqHono = await fixture.faq("hono");
-  faqKit = await fixture.faq("kit");
+  faqKit = await fixture.faq();
 }, 60_000);
 
 afterAll(() => {
@@ -207,24 +205,32 @@ describe.each(TRUTH_SURFACES)("%s truthful subscribe controls", (surface) => {
 });
 
 describe("subscribe controls cross-surface contract", () => {
-  it("renders the same Subscribe label on all three surfaces", () => {
+  it("renders the same Subscribe label on both surfaces", () => {
     const labels = TRUTH_SURFACES.map((surface) => subscribeLabel(pages[surface], surface));
     expect([...new Set(labels)]).toHaveLength(1);
   });
 
-  it("orders the feed links identically on all three surfaces", () => {
-    const orders = TRUTH_SURFACES.map((surface) => feedLinkOrder(pages[surface], surface));
-    for (const order of orders.slice(1)) expect(order).toEqual(orders[0]);
+  it("orders the archive and calendar feed links for their respective controls", () => {
+    expect(feedLinkOrder(pages["kit-calendar"], "kit-calendar")).toEqual([
+      "rss",
+      "download",
+      "subscribe",
+    ]);
+    expect(feedLinkOrder(pages["kit-archive"], "kit-archive")).toEqual([
+      "subscribe",
+      "rss",
+      "download",
+    ]);
   });
 
-  it("keeps the help section identical across Hono and Kit targets", () => {
+  it("keeps the help section identical on calendar and archive", () => {
     const blocks = new Map(
       TRUTH_SURFACES.map((surface) => [surface, helpBlockOf(pages[surface], surface)]),
     );
-    expect(blocks.get("hono-calendar")!.openTag, "calendar zone").toContain(
+    expect(blocks.get("kit-calendar")!.openTag, "calendar zone").toContain(
       'data-cal-zone="subscribe"',
     );
-    for (const surface of ["hono-archive", "kit-archive"] as const)
+    for (const surface of ["kit-archive"] as const)
       expect(blocks.get(surface)!.openTag, `${surface} zone`).not.toContain("data-cal-zone");
     const normalized = TRUTH_SURFACES.map((surface) =>
       normalizeSection(blocks.get(surface)!.full.replace(/\sdata-cal-zone="[^"]*"/g, "")),
@@ -232,13 +238,13 @@ describe("subscribe controls cross-surface contract", () => {
     for (const section of normalized.slice(1)) expect(section).toBe(normalized[0]);
   });
 
-  it.each([
-    ["hono", () => faqHono],
-    ["kit", () => faqKit],
-  ])("%s FAQ subscribe answer names the rendered link label", (_renderer, faqOf) => {
-    const text = decodeText(faqOf());
-    const match = /choose (.+?), or /.exec(text);
-    if (!match) throw new Error("FAQ subscribe instruction is missing");
-    expect(match[1]).toBe(subscribeLabel(pages["hono-calendar"], "hono-calendar"));
-  });
+  it.each([["kit", () => faqKit]])(
+    "%s FAQ subscribe answer names the rendered link label",
+    (_renderer, faqOf) => {
+      const text = decodeText(faqOf());
+      const match = /choose (.+?), or /.exec(text);
+      if (!match) throw new Error("FAQ subscribe instruction is missing");
+      expect(match[1]).toBe(subscribeLabel(pages["kit-calendar"], "kit-calendar"));
+    },
+  );
 });

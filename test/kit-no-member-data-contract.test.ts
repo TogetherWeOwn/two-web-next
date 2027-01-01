@@ -1,4 +1,4 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -1542,7 +1542,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl: origin,
               catalog: { games: "true" },
-              honoFetch: () => {
+              resolveUnmatched: () => {
                 throw new Error("Expected the Kit game route");
               },
               resolve: async (event) => {
@@ -1998,7 +1998,7 @@ describe("Kit catalog anonymous payloads", () => {
             {
               appUrl,
               catalog: { deals: "true" },
-              honoFetch: vi.fn(),
+              resolveUnmatched: vi.fn(),
               resolve: async () => {
                 try {
                   await loads.dealsLoad({ ...guestArgs(url.href), request });
@@ -2239,7 +2239,7 @@ describe("Kit catalog anonymous payloads", () => {
           loads.dispatchHookRequest(event, {
             appUrl: storeOrigin,
             catalog: { deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("expected the Kit Deals loader");
             },
             resolve: async () => Response.json(await loads.dealsLoad(event)),
@@ -2920,7 +2920,7 @@ describe("Kit catalog anonymous payloads", () => {
           {
             appUrl,
             catalog: { games: "true", deals: "true" },
-            honoFetch: async () => {
+            resolveUnmatched: async () => {
               throw new Error("Expected the Kit route");
             },
             resolve: async ({ request, locals }) => {
@@ -4160,7 +4160,22 @@ describe("Kit static-leaf anonymous payloads", () => {
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
-  it("GET /tools/timezone-planner caches by build and Central Saturday", async () => {
+  it("GET /tools/timezone-planner caches by build and Central Saturday", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "setImmediate",
+        "clearImmediate",
+      ],
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    // Let awaited timers run, but observe each response and its immediate repeat first.
+    vi.setTimerTickMode("nextTimerAsync");
     const entries = new Map<string, Response>();
     let now = Date.parse("2027-07-11T04:59:58Z");
     const headers = {
@@ -4182,19 +4197,29 @@ describe("Kit static-leaf anonymous payloads", () => {
         }),
         () => now,
       );
+
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
     expect(render).toHaveBeenCalledTimes(1);
     const hit = await send(1);
     expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
     expect(hit.headers.get("cache-control")).toBe("private, no-store");
     expect(await hit.text()).toBe("planner");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(1);
+
     now += 2000;
     expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
     expect(render).toHaveBeenCalledTimes(2);
-    expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    const rolloverHit = await send(1);
+    expect(rolloverHit.headers.get("x-two-planner-cache")).toBe("hit");
+    expect(rolloverHit.headers.get("cache-control")).toBe("private, max-age=300");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(2);
+
     expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect(render).toHaveBeenCalledTimes(3);
+    expect((await send(2)).headers.get("x-two-planner-cache")).toBe("hit");
+    await vi.runAllTimersAsync();
     expect(render).toHaveBeenCalledTimes(3);
   });
 

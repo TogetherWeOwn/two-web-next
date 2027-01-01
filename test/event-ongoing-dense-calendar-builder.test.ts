@@ -1,9 +1,10 @@
+import { renderEventsPage } from "./helpers/kit-events-html";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_HTML_MAX_BYTES } from "../src/islands/contracts";
-import { KEY, event, model, render } from "./fixtures/schedule-availability";
+import { KEY, event, model } from "./fixtures/schedule-availability";
 
 const ORIGIN = "https://dense.example.test";
 const LOAD_ERROR = "Read failed; your last view is unchanged.";
@@ -333,13 +334,13 @@ function browser() {
 
 describe("dense ongoing calendar route-to-island regression", () => {
   it("the dense October grid itself exceeds the island cap", async () => {
-    const html = await render(model(denseRows(), { view: "calendar" }), "Hono");
+    const html = await renderEventsPage(model(denseRows(), { view: "calendar" }));
     expect(html.match(/data-testid="event-ongoing"/g)?.length ?? 0).toBeGreaterThan(2000);
     expect(bytesOf(html)).toBeGreaterThan(DISCOVERY_HTML_MAX_BYTES);
   });
 
   it("an explicit month switch past the cap loads the full document instead of stranding", async () => {
-    const html = await render(model(denseRows(), { view: "calendar" }), "Hono");
+    const html = await renderEventsPage(model(denseRows(), { view: "calendar" }));
     const b = browser();
     const before = b.zoneChildren();
     const canonicalBefore = b.canonicalNow();
@@ -372,7 +373,7 @@ describe("dense ongoing calendar route-to-island regression", () => {
   it.each(["typing", "same-value edit", "composition", "game", "same-value game"] as const)(
     "an oversized month response preserves newer %s intent",
     async (intent) => {
-      const html = await render(model(denseRows(), { view: "calendar" }), "Hono");
+      const html = await renderEventsPage(model(denseRows(), { view: "calendar" }));
       const b = browser();
       const before = b.zoneChildren();
       const canonicalBefore = b.canonicalNow();
@@ -415,7 +416,7 @@ describe("dense ongoing calendar route-to-island regression", () => {
   );
 
   it("CONTROL: an oversized Back read still reconciles the address despite a newer draft", async () => {
-    const html = await render(model(denseRows(), { view: "calendar" }), "Hono");
+    const html = await renderEventsPage(model(denseRows(), { view: "calendar" }));
     const b = browser();
     const before = b.zoneChildren();
     b.back();
@@ -434,7 +435,7 @@ describe("dense ongoing calendar route-to-island regression", () => {
   });
 
   it("a settled search past the cap keeps the last-good view and never navigates the document", async () => {
-    const html = await render(model(denseRows(), { view: "calendar" }), "Hono");
+    const html = await renderEventsPage(model(denseRows(), { view: "calendar" }));
     const b = browser();
     const before = b.zoneChildren();
     b.typeSearch("season");

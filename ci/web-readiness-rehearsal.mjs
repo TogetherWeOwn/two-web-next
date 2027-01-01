@@ -9,11 +9,6 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { build } from "esbuild";
 import postgres from "postgres";
-import {
-  probeServingLedger,
-  readServingLedger,
-  rehearseServingIsolation,
-} from "./fixtures/web-serving-isolation.mjs";
 import { assertServingLedgerIsolation } from "./migration-runtime-rights.mjs";
 import { readLedgerState } from "./production-deploy-gate.mjs";
 import { buildCutoverApps, probeCutoverEventSync } from "./web-readiness-cutover.mjs";
@@ -35,19 +30,7 @@ async function pinnedApp(root, sha) {
   git("merge-base", "--is-ancestor", sha, "origin/main");
   const dir = join(root, sha);
   mkdirSync(dir);
-  const paths = [
-    "src",
-    "lib",
-    "vendor/design-kit",
-    "drizzle",
-    "migrations.lock",
-    "tsconfig.json",
-    "ci/build-leaf-css.mjs",
-    "public/styles.css",
-    "public/theme-tokens.css",
-    "public/theme.css",
-  ];
-  if (sha !== legacy) paths.push("ci/css-dictionary.mjs", "web/src/lib/site-header.css");
+  const paths = ["src", "lib", "drizzle", "migrations.lock", "tsconfig.json"];
   execFileSync("tar", ["-x", "-C", dir], { input: git("archive", sha, ...paths) });
   const { entries } = JSON.parse(readFileSync(join(dir, "drizzle/meta/_journal.json"), "utf8"));
   const { migrations: lock } = JSON.parse(readFileSync(join(dir, "migrations.lock"), "utf8"));
@@ -66,11 +49,18 @@ async function pinnedApp(root, sha) {
       .sort(),
     history.map(({ tag }) => `${tag}.sql`).sort(),
   );
-  execFileSync(process.execPath, [join(dir, "ci/build-leaf-css.mjs")]);
   const outfile = join(dir, "app.mjs");
   await build({
     absWorkingDir: dir,
-    entryPoints: ["src/index.tsx"],
+    // Pin the historical readiness and queue code, without installing its retired
+    // HTTP stack. All three archived handlers use this injected-client branch.
+    stdin: {
+      resolveDir: dir,
+      contents: `
+        export { pgQueueDepth } from "./src/jobs/postgres";
+        export { upBody, upHttpStatus, configReadiness, revisionReadiness, withHealthReadTimeout } from "./src/up";
+      `,
+    },
     outfile,
     bundle: true,
     packages: "external",
@@ -78,7 +68,23 @@ async function pinnedApp(root, sha) {
     format: "esm",
     target: "node24",
   });
-  const { default: app } = await import(pathToFileURL(outfile).href);
+  const probe = await import(pathToFileURL(outfile).href);
+  const app = {
+    async request(url, _init, env) {
+      assert.equal(new URL(url).pathname, "/up");
+      const sql = env.QUEUE_DEPTH_STORE;
+      assert.ok(sql);
+      const body = await probe.upBody(
+        () => probe.withHealthReadTimeout(sql, probe.pgQueueDepth),
+        sql,
+        probe.configReadiness(env),
+      );
+      return Response.json(
+        { ...body, ...probe.revisionReadiness(env.CF_VERSION_METADATA) },
+        { status: probe.upHttpStatus(body), headers: { "cache-control": "no-store" } },
+      );
+    },
+  };
   return { sha, app, history, migrationsFolder: join(dir, "drizzle") };
 }
 
@@ -142,44 +148,16 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
         await checkUp(candidate, reader, expected, status, pending, queries, projection);
       }
     };
-    const cutoverUp = async (expected, relation, serving = reader) => {
-      const hasNewRequirement = webTags.some(
-        (tag) =>
-          tag.slice(0, 4) > "1038" &&
-          ![
-            "1039_profile-leaderboard-sync",
-            "1040_game-catalog",
-            "1041_deal-price-tracking",
-            "1042_member-steam",
-            "1043_steam-library-sync",
-            "1044_affiliate-program-writes",
-            "1045_launch-game-catalog",
-            "1046_game-details",
-            "1047_game-store-extras",
-            "1048_account-game-lists",
-            "1049_game-reviews",
-            "1050_account-price-alerts",
-            "1051_popular-game-catalog",
-            "1052_store-affiliate-methods",
-            "1053_affiliate-accounts",
-            "1054_game-review-decision-retention",
-            "1055_member-alert-emails",
-            "1056_games-published-genres-index",
-            "1057_game-steam-chart-state",
-            "1058_member-game-editions",
-            "1059_game-sitemap-slug-index",
-          ].includes(tag),
-      );
+    const cutoverUp = async (expected, relation) => {
+      // Sign-in requires the entire prefix through 1060. The compatibility build
+      // can omit 1061 only as a trailing entry, never as a hole in a later ledger.
       const applied = new Set(expected?.map(({ tag }) => tag));
-      const pending = expected
-        ? hasNewRequirement
-          ? webTags.filter((tag) => !applied.has(tag)).length
-          : Number(!applied.has(old.history.at(-1).tag))
-        : null;
+      const required = webTags.at(-1) === "1061_alert-added-at" ? webTags.slice(0, -1) : webTags;
+      const pending = expected ? required.filter((tag) => !applied.has(tag)).length : null;
       for (const app of cutover.apps) {
         await checkUp(
           app,
-          serving,
+          reader,
           expected,
           pending === 0 ? 200 : 503,
           pending,
@@ -247,7 +225,6 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     const audit = await openLogin(owner, url, auditRole);
     const bot = await openLogin(botOwner, botUrl, botRole);
     await owner`GRANT pg_read_all_data, pg_write_all_data TO ${owner(grantor)} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`;
-    await owner`GRANT ${owner(grantor)} TO ${owner(migrationRole)} WITH INHERIT FALSE, SET TRUE`;
     await owner.begin(async (tx) => {
       await tx`SET LOCAL ROLE ${tx(grantor)}`;
       await tx`GRANT pg_read_all_data, pg_write_all_data TO ${tx(login)} GRANTED BY ${tx(grantor)}`;
@@ -265,7 +242,10 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     await botOwner`GRANT USAGE ON SCHEMA web_v1 TO ${botOwner(botViews)}`;
     await botOwner`GRANT SELECT ON web_v1.live_counts TO ${botOwner(botViews)}`;
 
-    const readLedger = () => readServingLedger(migrator);
+    const readLedger = async (sql = migrator) => [
+      ...(await sql`SELECT created_at::text, hash
+        FROM drizzle.__drizzle_migrations ORDER BY created_at, id`),
+    ];
     const pairs = (history) => history.map(({ created_at, hash }) => ({ created_at, hash }));
     await migrate(drizzle(migrator), old);
     assert.deepEqual(await readLedger(), pairs(old.history));
@@ -280,15 +260,10 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
     await cutoverUp(old.history, projection);
 
     const denied = { code: "42501" };
-    const probePrincipals = async (history, isolated) => {
+    const probePrincipals = async (history) => {
       const expected = pairs(history);
       assert.deepEqual(await readLedger(), expected);
-      for (const [role, sql] of [
-        [webRole, web],
-        [jobsRole, jobs],
-      ]) {
-        await probeServingLedger(owner, role, sql, expected, isolated);
-      }
+      for (const sql of [web, jobs]) assert.deepEqual(await readLedger(sql), expected);
       const description = randomUUID();
       const [{ id }] = await web`INSERT INTO public.activity_log (description, created_at)
         VALUES (${description}, now()) RETURNING id`;
@@ -301,30 +276,17 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       assert.equal((await bot`SELECT count FROM web_v1.live_counts`)[0].count, 2);
       await assert.rejects(bot`SELECT id FROM public.events`, denied);
       await probeCutoverEventSync(cutover.pgEventStore, jobs);
-      if (isolated) await cutoverUp(history, projection, web);
-      else if (history === first.history) await checkUp(old, web, history, 200, 0, queries, ledger);
+      if (history === first.history) await checkUp(old, web, history, 200, 0, queries, ledger);
       console.info(
-        `${history.at(-1).tag}: ${isolated ? "isolated" : "original"} inherited Web/Jobs, migrator, audit and Bot reader rights verified.`,
+        `${history.at(-1).tag}: inherited Web/Jobs, migrator, audit and Bot reader rights verified.`,
       );
     };
 
-    const verifyExpandedIsolation = await rehearseServingIsolation({
-      owner,
-      reader,
-      login,
-      database: catalog.db,
-      migrator,
-      migrationRole,
-      databasePath: url.pathname,
-      oldHistory: old.history,
-      newHistory: first.history,
-      probePrincipals,
-    });
-
+    await probePrincipals(old.history);
     await migrate(drizzle(migrator), first);
     const expanded = await readLedger();
     assert.deepEqual(expanded, pairs(first.history));
-    await verifyExpandedIsolation();
+    await probePrincipals(first.history);
     const [deferred] =
       await owner`SELECT to_regclass('public.announcement_send_claims') AS relation`;
     assert.equal(deferred.relation, null);

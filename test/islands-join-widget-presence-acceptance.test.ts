@@ -3,6 +3,8 @@ import { runInNewContext } from "node:vm";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
+import siteApp from "./helpers/site-app";
+
 const binder = readFileSync(
   new NodeURL("../public/islands/join-widget.js", import.meta.url),
   "utf8",
@@ -735,9 +737,30 @@ describe("join preview acceptance: structural pins", () => {
     });
   }
 
-  it("both twins still render the snapshot, the load control and the island hook", () => {
-    for (const rel of ["../src/screens/join.tsx", "../web/src/routes/join/+page.svelte"]) {
-      const markup = readFileSync(new NodeURL(rel, import.meta.url), "utf8");
+  it("renders the snapshot, the load control and the island hook on /join", async () => {
+    const env = {
+      APP_URL: "https://next.example.test",
+      DISCORD_GUILD_ID: "326474832151838730",
+      DISCORD_INVITE_URL: INVITE,
+      SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        name: "Together We Own",
+        presence_count: 7,
+        instant_invite: WIDGET_INVITE,
+        channels: [{ id: "1", name: "Lobby", position: 0 }],
+        members: [],
+      }),
+    );
+    try {
+      const pending: Promise<unknown>[] = [];
+      const response = await siteApp.request("/join", {}, env, {
+        waitUntil: (work) => pending.push(work),
+      });
+      expect(response.status).toBe(200);
+      await Promise.all(pending);
+      const markup = await (await siteApp.request("/join", {}, env)).text();
       for (const needle of [
         "join-preview",
         'data-testid="join-widget-presence"',
@@ -746,9 +769,13 @@ describe("join preview acceptance: structural pins", () => {
         'data-testid="join-widget-invite"',
         'data-testid="join-widget-load"',
         "data-join-widget",
+        WIDGET_INVITE,
+        "Lobby",
       ]) {
-        expect(markup, `${rel} keeps ${needle}`).toContain(needle);
+        expect(markup).toContain(needle);
       }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

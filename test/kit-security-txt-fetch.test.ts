@@ -65,7 +65,10 @@ async function compare(
   const url = input.startsWith("/") ? new URL(input, appUrl) : new URL(input);
   const request = new Request(url, { ...init, headers });
   const baseline = await fetchApp(new Request(request), env);
-  const honoFetch = vi.fn((req: Request) => fetchApp(req, env));
+  const resolveUnmatched = vi.fn((original: Request) => {
+    expect(original).toBe(request);
+    return fetchApp(original, env);
+  });
   const resolve = vi.fn<Parameters<typeof dispatchHookRequest>[1]["resolve"]>(async (event) => {
     const response = fetchKitSecurityTxt(event.request, env);
     if (!response) throw new Error("The security.txt adapter declined an admitted route");
@@ -76,12 +79,12 @@ async function compare(
     {
       request,
       url: data ? new URL(PATH, url) : url,
-      route: { id: mounted ? (data ? PATH : url.pathname) : null },
+      route: { id: mounted ? (data ? PATH : decodeURI(url.pathname)) : null },
       isDataRequest: data,
     },
     {
       appUrl,
-      honoFetch,
+      resolveUnmatched,
       resolve,
       sessionFor,
       apiFamilies: [{ flag, routes: [KIT_SECURITY_TXT_ROUTE] }],
@@ -89,15 +92,15 @@ async function compare(
   );
 
   expect(resolve).toHaveBeenCalledTimes(candidate ? 1 : 0);
-  expect(honoFetch).toHaveBeenCalledTimes(candidate ? 0 : 1);
+  expect(resolveUnmatched).toHaveBeenCalledTimes(candidate ? 0 : 1);
   expect(sessionFor).not.toHaveBeenCalled();
   expect(unexpectedRead).not.toHaveBeenCalled();
-  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(candidate ? KIT_RENDERER_VALUE : null);
+  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+  expect(response.headers.get("x-request-id")).toBe(REQUEST_ID);
+  expect(response.headers.getSetCookie()).toEqual([]);
   expect(response.status).toBe(baseline.status);
   expect(response.statusText).toBe(baseline.statusText);
-  const candidateHeaders = new Headers(response.headers);
-  candidateHeaders.delete(KIT_RENDERER_HEADER);
-  expect([...candidateHeaders]).toEqual([...baseline.headers]);
+  expect([...response.headers]).toEqual([...baseline.headers]);
   const bytes = new Uint8Array(await response.arrayBuffer());
   expect(bytes).toEqual(new Uint8Array(await baseline.arrayBuffer()));
   return { response, body: new TextDecoder().decode(bytes) };
@@ -137,12 +140,25 @@ it.each([
   },
 );
 
-it("leaves disabled, unmounted and encoded requests with Hono", async () => {
+it.each(["GET", "HEAD"])(
+  "serves encoded %s through Kit even when the isolated family declines",
+  async (method) => {
+    for (const flag of ["true", "false"]) {
+      const { response } = await compare("/.well-known/%73ecurity.txt", {
+        flag,
+        init: { method },
+        candidate: flag === "true",
+      });
+      expect(response.status).toBe(200);
+    }
+  },
+);
+
+it("serves requests declined by the isolated family through the mounted Kit app", async () => {
   for (const { response, body } of [
     await compare(PATH, { candidate: false, flag: "false" }),
     await compare(PATH, { candidate: false, flag: "TRUE" }),
     await compare(PATH, { candidate: false, mounted: false }),
-    await compare("/.well-known/%73ecurity.txt", { candidate: false }),
   ]) {
     expect(response.status).toBe(200);
     expect(body).toContain(`Contact: ${CONTACT}\n`);
@@ -176,11 +192,11 @@ it("keeps unrelated paths, data requests, untrusted hosts and unsafe methods out
   }
 });
 
-it("declines other methods and nonliteral paths at the detached response boundary", () => {
+it("declines other methods and unrelated paths at the detached response boundary", () => {
   expect(
     fetchKitSecurityTxt(new Request(new URL(PATH, baseEnv.APP_URL), { method: "POST" }), baseEnv),
   ).toBeNull();
-  for (const path of ["/security.txt", "/.well-known/%73ecurity.txt", `${PATH}/`]) {
+  for (const path of ["/security.txt", "/.well-known/%2573ecurity.txt", `${PATH}/`]) {
     expect(fetchKitSecurityTxt(new Request(new URL(path, baseEnv.APP_URL)), baseEnv)).toBeNull();
   }
 });

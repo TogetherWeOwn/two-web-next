@@ -1,3 +1,4 @@
+import { renderCalCard } from "./helpers/event-pages";
 // route-inventory: GET /e/:key
 import { createRequire } from "node:module";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,23 +9,21 @@ import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import { jsx } from "hono/jsx/jsx-runtime";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { resolveEventState } from "../src/kit-event-states";
-import app from "./app";
+import app from "./helpers/site-app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { resolveKitEventDetail, type KitEventDetailStore } from "../src/events/kit-detail";
-import { CalCard } from "../src/events/pages-calendar-card";
+
 import type { EventLink, PublicEvent } from "../src/events/reads";
 import {
   existingResponsesText,
   goingCountText,
   GOING_COUNT_TESTID,
-  rsvpClosedCopy,
   RSVP_CLOSED_TESTID,
   SPOTS_LEFT_TESTID,
   spotsLeftText,
@@ -124,7 +123,7 @@ function detailRow(status: DetailStatus, capacity: number | null): typeof events
   };
 }
 
-function honoFixture(
+function routeFixture(
   status: DetailStatus,
   counts: DetailCounts,
   overrides: Partial<typeof events.$inferSelect> = {},
@@ -366,14 +365,10 @@ it("visible copy excludes mixed-case head and script markup, not adjacent attend
   expect(await visibleText(html)).toBe("7 existing responses & friends Still visible");
 });
 
-async function expectPastLineup(html: string, counts: DetailCounts, kit = false): Promise<void> {
+async function expectPastLineup(html: string, counts: DetailCounts): Promise<void> {
   const text = await visibleText(html);
-  expect(text).toContain(
-    kit
-      ? `Sign-ups ${counts.going} listed sign-up${counts.going === 1 ? "" : "s"}`
-      : goingCountText(counts.going, counts.capacity),
-  );
-  if (kit) expect(text).not.toMatch(/\bgoing\b/i);
+  expect(text).toContain(`Sign-ups ${counts.going} listed sign-up${counts.going === 1 ? "" : "s"}`);
+  expect(text).not.toMatch(/\bgoing\b/i);
   expect(html).not.toContain(`data-testid="${SPOTS_LEFT_TESTID}"`);
   expect(text).not.toMatch(/spots left/i);
   expect(text).not.toMatch(/\bFull\b/);
@@ -390,19 +385,19 @@ async function expectCancelledLineup(html: string, counts: DetailCounts): Promis
   if (counts.capacity !== null) expect(text).not.toMatch(new RegExp(`\\bof ${counts.capacity}\\b`));
 }
 
-describe("Hono past detail (RED: final attendance, no spots line)", () => {
+describe("Route past detail (RED: final attendance, no spots line)", () => {
   it.each(CASES)("shows the going count with no spots/full line ($name)", async (counts) => {
-    const res = await honoFixture("past", counts).request();
+    const res = await routeFixture("past", counts).request();
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('data-testid="event-past">Past event');
+    expect(html).toContain('aria-labelledby="signup-record-heading"');
     await expectPastLineup(html, counts);
   });
 });
 
-describe("Hono cancelled detail (RED: existing responses, no capacity)", () => {
+describe("Route cancelled detail (RED: existing responses, no capacity)", () => {
   it.each(CANCELLED_CASES)("shows existing responses with no capacity ($name)", async (counts) => {
-    const res = await honoFixture("cancelled", counts).request();
+    const res = await routeFixture("cancelled", counts).request();
     expect(res.status).toBe(410);
     const html = await res.text();
     expect(html).toContain('data-testid="event-cancelled">Cancelled');
@@ -414,7 +409,7 @@ describe("Kit past detail (sign-ups, not attendance)", () => {
   it.each(CASES)("shows sign-ups with no spots/full line ($name)", async (counts) => {
     const html = await kitDetailHtml("past", counts);
     expect(html).toMatch(/<h2 id="signup-record-heading"[^>]*>Sign-up record<\/h2>/);
-    await expectPastLineup(html, counts, true);
+    await expectPastLineup(html, counts);
   });
 });
 
@@ -446,15 +441,13 @@ describe("server-time closure for still-published detail", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  async function expectElapsedHtml(html: string, kit = false) {
-    expect(html).toContain(
-      kit ? 'aria-labelledby="signup-record-heading"' : `data-testid="${RSVP_CLOSED_TESTID}"`,
-    );
+  async function expectElapsedHtml(html: string) {
+    expect(html).toContain('aria-labelledby="signup-record-heading"');
     const text = await visibleText(html);
-    expect(text).toContain(kit ? "Sign-up record" : "This one has been and gone");
-    expect(text).toContain(kit ? "9 listed sign-ups" : "9 of 10 going");
+    expect(text).toContain("Sign-up record");
+    expect(text).toContain("9 listed sign-ups");
     expect(html).not.toContain("data-rsvp-form");
-    await expectPastLineup(html, counts, kit);
+    await expectPastLineup(html, counts);
   }
 
   async function expectInvitation(html: string) {
@@ -466,8 +459,8 @@ describe("server-time closure for still-published detail", () => {
   it.each([
     { name: "elapsed by one millisecond", offset: -1 },
     { name: "exact end boundary", offset: 0 },
-  ])("Hono published closes at server now ($name) (RED)", async ({ offset }) => {
-    const res = await honoFixture("published", counts, {
+  ])("Route published closes at server now ($name) (RED)", async ({ offset }) => {
+    const res = await routeFixture("published", counts, {
       endsAt: new Date(NOW.getTime() + offset),
     }).request();
     expect(res.status).toBe(200);
@@ -487,11 +480,11 @@ describe("server-time closure for still-published detail", () => {
     expect(outcome.model.rsvpClosed).toBe("past");
     expect(outcome.model.goingCount).toBe(9);
     const html = renderers.renderDetail(outcome.model as unknown as Record<string, unknown>);
-    await expectElapsedHtml(html, true);
+    await expectElapsedHtml(html);
   });
 
-  it("Hono published ending one millisecond later keeps spots (CONTROL)", async () => {
-    const res = await honoFixture("published", counts, {
+  it("Route published ending one millisecond later keeps spots (CONTROL)", async () => {
+    const res = await routeFixture("published", counts, {
       endsAt: new Date(NOW.getTime() + 1),
     }).request();
     expect(res.status).toBe(200);
@@ -513,8 +506,8 @@ describe("server-time closure for still-published detail", () => {
     await expectInvitation(html);
   });
 
-  it("Hono elapsed draft preserves moderator preview and draft closure (CONTROL)", async () => {
-    const fixture = honoFixture("draft", counts, { endsAt: NOW });
+  it("Route elapsed draft preserves moderator preview and draft closure (CONTROL)", async () => {
+    const fixture = routeFixture("draft", counts, { endsAt: NOW });
     const res = await fixture.request(await fixture.moderatorCookie());
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -541,8 +534,8 @@ describe("server-time closure for still-published detail", () => {
     await expectInvitation(html);
   });
 
-  it("Hono elapsed draft stays forbidden to guests (CONTROL)", async () => {
-    const res = await honoFixture("draft", counts, { endsAt: NOW }).request();
+  it("Route elapsed draft stays forbidden to guests (CONTROL)", async () => {
+    const res = await routeFixture("draft", counts, { endsAt: NOW }).request();
     expect(res.status).toBe(403);
   });
 
@@ -694,8 +687,8 @@ describe("island refresh keeps the closed-event rendering (RED: no spots node ap
   const pastFull = CASES[0]!;
   const cancelledNearlyFull = CASES[1]!;
 
-  it("Hono past: a full snapshot refreshes the count without materializing a spots node", async () => {
-    const html = await (await honoFixture("past", pastFull).request()).text();
+  it("Route past: a full snapshot refreshes the count without materializing a spots node", async () => {
+    const html = await (await routeFixture("past", pastFull).request()).text();
     expect(html).not.toContain(`data-testid="${SPOTS_LEFT_TESTID}"`);
     const b = browser(html);
     expect(b.requests).toHaveLength(0);
@@ -708,7 +701,7 @@ describe("island refresh keeps the closed-event rendering (RED: no spots node ap
       ],
     });
     await b.settle();
-    expect(b.count.textContent).toBe(goingCountText(pastFull.going, pastFull.capacity));
+    expect(b.count.textContent).toBe(`${pastFull.going} listed sign-ups`);
     expect(b.mount.querySelector("[data-spots]")).toBeNull();
   });
 
@@ -730,8 +723,8 @@ describe("island refresh keeps the closed-event rendering (RED: no spots node ap
     expect(b.mount.querySelector("[data-spots]")).toBeNull();
   });
 
-  it("Hono cancelled: refresh leaves no spots node", async () => {
-    const html = await (await honoFixture("cancelled", cancelledNearlyFull).request()).text();
+  it("Route cancelled: refresh leaves no spots node", async () => {
+    const html = await (await routeFixture("cancelled", cancelledNearlyFull).request()).text();
     expect(await visibleText(html)).toContain(existingResponsesText(cancelledNearlyFull.going));
     if (!html.includes(`data-testid="${GOING_COUNT_TESTID}"`)) {
       expect(html).not.toContain(`data-testid="${SPOTS_LEFT_TESTID}"`);
@@ -780,8 +773,8 @@ describe("island refresh keeps the closed-event rendering (RED: no spots node ap
 });
 
 describe("published detail keeps count plus spots-left (CONTROL: green before and after)", () => {
-  it.each(CASES)("Hono published keeps the invitation line ($name)", async (counts) => {
-    const res = await honoFixture("published", counts).request();
+  it.each(CASES)("Route published keeps the invitation line ($name)", async (counts) => {
+    const res = await routeFixture("published", counts).request();
     expect(res.status).toBe(200);
     const html = await res.text();
     const text = await visibleText(html);
@@ -808,15 +801,15 @@ describe("published detail keeps count plus spots-left (CONTROL: green before an
 });
 
 describe("schedule cards already suppress both lines (CONTROL: green before and after)", () => {
-  const card = (e: Parameters<typeof CalCard>[0]["e"], isPast: boolean) =>
-    jsx(CalCard, {
+  const card = (e: Parameters<typeof renderCalCard>[0]["e"], isPast: boolean) =>
+    renderCalCard({
       e,
       zone: "Europe/London",
       isPast,
       member: false,
       inviteUrl: "https://discord.gg/example",
       loginReturnTo: "/events",
-    }).toString();
+    });
 
   it("cancelled cards show existing responses with no spots line", async () => {
     const html = await card(cancellationEvent({ goingCount: 100, goingOccupancy: 100 }), false);
@@ -839,11 +832,9 @@ describe("schedule cards already suppress both lines (CONTROL: green before and 
 describe("keyboard and no-JS detail journeys (CONTROL: green before and after)", () => {
   const full = CASES[0]!;
 
-  async function expectPastJourney(html: string, kit = false): Promise<void> {
-    expect(html).toContain(
-      kit ? 'aria-labelledby="signup-record-heading"' : `data-testid="${RSVP_CLOSED_TESTID}"`,
-    );
-    expect(await visibleText(html)).toContain(kit ? "Sign-up record" : rsvpClosedCopy("past"));
+  async function expectPastJourney(html: string): Promise<void> {
+    expect(html).toContain('aria-labelledby="signup-record-heading"');
+    expect(await visibleText(html)).toContain("Sign-up record");
     expect(html).not.toContain("data-rsvp-form");
     expect(html).not.toContain('data-testid="rsvp-going"');
     expect(html).toContain('data-testid="event-device-timezone-starts-button"');
@@ -857,8 +848,8 @@ describe("keyboard and no-JS detail journeys (CONTROL: green before and after)",
     expect(html).toContain('<label for="event-link-url">Event link</label>');
     expect(html).toMatch(/<input[^>]*data-testid="event-link-url"[^>]*readonly/);
     expect(html).toContain('data-testid="event-manual-copy"');
-    if (kit) expect(html).not.toContain('data-testid="event-ics"');
-    else expect(html).toContain('data-testid="event-ics"');
+    expect(html).not.toContain('data-testid="event-ics"');
+
     expect(html).not.toMatch(/\son(?:click|keydown)=/);
   }
 
@@ -871,16 +862,16 @@ describe("keyboard and no-JS detail journeys (CONTROL: green before and after)",
     expect(html).not.toMatch(/\son(?:click|keydown)=/);
   }
 
-  it("Hono past keeps the closed no-JS journey", async () => {
-    await expectPastJourney(await (await honoFixture("past", full).request()).text());
+  it("Route past keeps the closed no-JS journey", async () => {
+    await expectPastJourney(await (await routeFixture("past", full).request()).text());
   });
 
   it("Kit past keeps the closed no-JS journey", async () => {
-    await expectPastJourney(await kitDetailHtml("past", full), true);
+    await expectPastJourney(await kitDetailHtml("past", full));
   });
 
-  it("Hono cancelled keeps alternatives, ICS and the way back", async () => {
-    expectCancelledJourney(await (await honoFixture("cancelled", full).request()).text());
+  it("Route cancelled keeps alternatives, ICS and the way back", async () => {
+    expectCancelledJourney(await (await routeFixture("cancelled", full).request()).text());
   });
 
   it("Kit cancelled keeps alternatives, ICS and the way back", async () => {

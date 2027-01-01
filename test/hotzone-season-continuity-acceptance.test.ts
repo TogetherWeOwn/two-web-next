@@ -5,13 +5,12 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { Hono } from "hono";
+import app from "./helpers/site-app";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/env";
 import type { Db } from "../src/db/index";
 import { emptyGrid } from "../src/hotzones/aggregates";
 import { GAMES_NOT_MEASURED } from "../src/hotzones/games";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+
 import { utcPeriodShortcuts } from "../src/hotzones/season";
 import { loadHotzonesIndexData } from "../src/kit-hotzones";
 import type { Sql } from "../src/sessions";
@@ -128,8 +127,7 @@ function fixture() {
   const fakeDb = {
     transaction: async (run: (tx: typeof fakeTx) => Promise<unknown>) => run(fakeTx),
   } as unknown as Db;
-  const app = new Hono<{ Bindings: Env }>();
-  registerHotzoneRoutes(app);
+
   const env = {
     APP_URL,
     THROTTLE_STORE: async () => sql as unknown as Sql,
@@ -172,7 +170,7 @@ function kitFixture(signal: string | null, season: string) {
   };
 }
 
-describe("hot-zone season continuity (Hono index links)", () => {
+describe("hot-zone season continuity (site index links)", () => {
   it.each([...SEASONS])("index keeps ?season=%s on nav and heading links", async (season) => {
     const { request } = fixture();
     const res = await request(`/hotzones?season=${season}`);
@@ -203,7 +201,7 @@ describe("hot-zone season continuity (Hono index links)", () => {
   });
 });
 
-describe("hot-zone season continuity (Hono signal links)", () => {
+describe("hot-zone season continuity (site signal links)", () => {
   const cases = SIGNALS.flatMap((signal) => SEASONS.map((season) => ({ signal, season })));
 
   it.each(cases)(
@@ -293,7 +291,7 @@ describe("hot-zone season continuity (Kit index + signal links)", () => {
 });
 
 describe("hot zones without a source show no numbers", () => {
-  it.each([...SEASONS])("Hono shows only the joins grid for season %s", async (season) => {
+  it.each([...SEASONS])("The site shows only the joins grid for season %s", async (season) => {
     const { request } = fixture();
     const index = await (await request(`/hotzones?season=${season}`)).text();
     expect(captions(index)).toEqual([`Join activity for season ${season} (hours in UTC)`]);

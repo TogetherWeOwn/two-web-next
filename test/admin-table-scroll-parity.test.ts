@@ -1,10 +1,7 @@
-import { jsx } from "hono/jsx/jsx-runtime";
+import { renderEvents, renderRoster, renderAttempts } from "./helpers/admin-pages";
 import { describe, expect, it } from "vitest";
-import { parseEventListQuery } from "../src/admin/event-list";
-import { EventFormPage, EventsPage, JoinAttemptsPage } from "../src/admin/pages";
 import type { EventRow } from "../src/admin/store";
 import type { JoinAttemptRow, RosterEntry } from "../src/admin/reads";
-import { parseJoinAttemptsQuery, parseRosterQuery } from "../src/admin/table-list";
 
 const at = new Date("2026-09-30T20:00:00Z");
 const eventRow: EventRow = {
@@ -50,34 +47,11 @@ const attempt: JoinAttemptRow = {
   createdAt: at,
 };
 
-const eventsHtml = () =>
-  String(jsx(EventsPage, { rows: [eventRow], query: parseEventListQuery({}), hasNext: false }));
-const rosterHtml = () =>
-  String(
-    EventFormPage({
-      mode: "edit",
-      row: eventRow,
-      values: {},
-      errors: {},
-      roster,
-      rosterQuery: parseRosterQuery({}),
-    }),
-  );
-const attemptsHtml = () =>
-  String(
-    jsx(JoinAttemptsPage, {
-      rows: [attempt],
-      query: parseJoinAttemptsQuery({}),
-      hasNext: false,
-      outcomes: ["added", "denied"],
-    }),
-  );
-
 const bareHeader = (html: string) => html.match(/<th\b(?![^>]*scope="col")/g);
 
 describe("admin table scroll-region and header-scope parity", () => {
-  it("keeps the events table in a named keyboard-focusable scroll region", () => {
-    const html = eventsHtml();
+  it("keeps the events table in a named keyboard-focusable scroll region", async () => {
+    const html = await renderEvents([{ ...eventRow, goingCount: 1 }]);
     expect(html).toContain(
       'class="admin-table-scroll" role="region" aria-label="Events list" aria-describedby="events-scroll-hint" tabindex="0"',
     );
@@ -91,8 +65,8 @@ describe("admin table scroll-region and header-scope parity", () => {
     expect(bareHeader(html)).toBeNull();
   });
 
-  it("keeps the RSVP roster in a named keyboard-focusable scroll region", () => {
-    const html = rosterHtml();
+  it("keeps the RSVP roster in a named keyboard-focusable scroll region", async () => {
+    const html = await renderRoster(roster);
     expect(html).toContain(
       'class="admin-table-scroll" role="region" aria-label="RSVP roster list" aria-describedby="roster-scroll-hint" tabindex="0"',
     );
@@ -107,8 +81,8 @@ describe("admin table scroll-region and header-scope parity", () => {
     expect(bareHeader(html)).toBeNull();
   });
 
-  it("keeps join attempts in a named keyboard-focusable scroll region with scoped headers", () => {
-    const html = attemptsHtml();
+  it("keeps join attempts in a named keyboard-focusable scroll region with scoped headers", async () => {
+    const html = await renderAttempts([attempt]);
     expect(html).toContain(
       'class="admin-table-scroll" role="region" aria-label="Join attempts list" aria-describedby="join-attempts-scroll-hint" tabindex="0"',
     );
@@ -123,32 +97,14 @@ describe("admin table scroll-region and header-scope parity", () => {
     expect(bareHeader(html)).toBeNull();
   });
 
-  it("keeps the native tables and empty states server-rendered inside the regions", () => {
-    const emptyEvents = String(
-      jsx(EventsPage, { rows: [], query: parseEventListQuery({}), hasNext: false }),
-    );
+  it("keeps the native tables and empty states server-rendered inside the regions", async () => {
+    const emptyEvents = await renderEvents([]);
     expect(emptyEvents).toContain('data-testid="events-table-scroll"');
     expect(emptyEvents).toContain('colspan="5" data-testid="events-empty"');
-    const emptyRoster = String(
-      EventFormPage({
-        mode: "edit",
-        row: eventRow,
-        values: {},
-        errors: {},
-        roster: [],
-        rosterQuery: parseRosterQuery({}),
-      }),
-    );
+    const emptyRoster = await renderRoster([]);
     expect(emptyRoster).toContain('data-testid="roster-table-scroll"');
     expect(emptyRoster).toContain('data-testid="roster-empty"');
-    const emptyAttempts = String(
-      jsx(JoinAttemptsPage, {
-        rows: [],
-        query: parseJoinAttemptsQuery({}),
-        hasNext: false,
-        outcomes: ["added"],
-      }),
-    );
+    const emptyAttempts = await renderAttempts([]);
     expect(emptyAttempts).toContain('data-testid="join-attempts-table-scroll"');
     expect(emptyAttempts).toContain('colspan="5" data-testid="join-attempts-empty"');
   });

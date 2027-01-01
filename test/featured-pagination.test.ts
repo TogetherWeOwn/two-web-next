@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { adminApp } from "./helpers/admin-app";
 import { listFeatured } from "../src/admin/store";
 import { FEATURED_PAGE_SIZE } from "../src/admin/table-list";
 import { featuredContents } from "../src/db/admin-schema";

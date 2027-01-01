@@ -1,11 +1,11 @@
 // route-inventory: GET /hotzones
 // route-inventory: GET /hotzones/:signal
-import { Hono } from "hono";
+import app from "./helpers/site-app";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import { PUBLIC_EVENT_READS_PER_MINUTE, registerEventRoutes } from "../src/events/routes";
-import { registerHotzoneRoutes } from "../src/hotzones/routes";
+import { PUBLIC_EVENT_READS_PER_MINUTE } from "../src/events/routes-shared";
+
 import { emptyGrid } from "../src/hotzones/aggregates";
 import { parseSeasonParam } from "../src/hotzones/season";
 import { loadHotzoneSignalData } from "../src/kit-hotzones";
@@ -53,10 +53,7 @@ function fixture() {
   const poisonDb = { transaction } as unknown as Db;
   let currentDb: Db | null = null;
   const eventStore = vi.fn(() => currentDb);
-  const readSession = vi.fn(async () => null);
-  const app = new Hono<{ Bindings: Env }>();
-  registerEventRoutes(app, readSession, readSession);
-  registerHotzoneRoutes(app);
+
   const env = {
     APP_URL,
     DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
@@ -100,7 +97,7 @@ function kitWrapperFor(env: Env) {
   };
 }
 
-describe("hot-zone read admission (Hono)", () => {
+describe("hot-zone read admission (site)", () => {
   it("returns the shared 429 before any DB, aggregate or board-log work once the budget is exhausted", async () => {
     const f = fixture();
     await f.exhaust();
@@ -160,7 +157,7 @@ describe("hot-zone read admission (Hono)", () => {
   });
 });
 
-describe("hot-zone positive controls (Hono)", () => {
+describe("hot-zone positive controls (site)", () => {
   it("keeps the 200 render and public cache headers under budget on every path", async () => {
     const f = fixture();
     for (const path of PATHS) {
@@ -223,7 +220,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     });
     const deps = {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;
@@ -251,7 +247,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     );
     const deps = {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;
@@ -270,7 +265,6 @@ describe("hot-zone read admission (Kit dispatch)", () => {
     const resolve = vi.fn(async () => new Response("Unknown season", { status: 400 }));
     const deps = {
       appUrl: APP_URL,
-      honoFetch: vi.fn(async () => new Response("hono")),
       resolve,
       hotzones: kitWrapperFor(f.env as unknown as Env),
     } as unknown as HookDispatchDeps;

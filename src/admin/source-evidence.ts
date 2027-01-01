@@ -1,4 +1,4 @@
-import { Context } from "hono";
+import { type Context, requestContext } from "../http/context";
 import postgres from "postgres";
 import { requestBodyLimit } from "../body-limit";
 import { closeClientOrThrow, databaseOptions, databaseUrl } from "../db/connection";
@@ -17,6 +17,7 @@ const MIN_TOKEN_LENGTH = 32;
 const CANONICAL_STATEMENTS: ReadonlyArray<{ statement: SourceReadStatement; text: string }> = [
   {
     statement: "queue_failed_jobs_by_id",
+    // Match the single observation time shared by all reads in the replay preview.
     text: `select id, left(kind, 64) as kind, left(key, 128) as key,
       failed_at, transaction_timestamp() as observed_at, clock_timestamp() as preview_read_at
       from queue_failed_jobs where id = \${failureId} limit 1`,
@@ -165,12 +166,11 @@ export function sourceEvidenceMethodRefused<E extends { Bindings: Env }>(c: Cont
   return c.json({ error: "method_not_allowed" }, 405);
 }
 
-export function sourceEvidenceHandler<E extends { Bindings: Env }>(c: Context<E>) {
-  return sourceEvidenceResponse(c, () => c.req.param("id"));
-}
-
 function sourceEvidenceContext(request: Request, env: Env, requestId?: string) {
-  const c = new Context<{ Bindings: Env }>(request, { env, path: new URL(request.url).pathname });
+  const c = requestContext<{ Bindings: Env }>(request, {
+    env,
+    path: new URL(request.url).pathname,
+  });
   if (requestId) c.set("requestId", requestId);
   return c;
 }

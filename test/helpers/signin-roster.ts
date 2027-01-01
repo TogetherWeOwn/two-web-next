@@ -1,7 +1,7 @@
-import { serializeSigned } from "hono/utils/cookie";
+import { serializeSigned } from "./signed-cookie.mjs";
 import { expect, vi } from "vitest";
 import type { Env } from "../../src/env";
-import { AUTH_STATUS_COOKIE } from "../../src/auth-status";
+import { AUTH_STATUS_COOKIE } from "../../src/http/auth-status";
 import { QA_HEADER } from "../../src/qa";
 import { SESSION_COOKIE } from "../../src/session-cookie";
 import {
@@ -70,7 +70,11 @@ export function bearer(response: Response): string {
   return decodeURIComponent(cookie!.split(";")[0]!.slice(SESSION_COOKIE.length + 1)).split(".")[0]!;
 }
 
-export function stubSigninDiscord(joinStatus = 201, roles = [MOD_ROLE]) {
+export function stubSigninDiscord(
+  joinStatus = 201,
+  roles = [MOD_ROLE],
+  memberResponse?: () => Response,
+) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -89,7 +93,9 @@ export function stubSigninDiscord(joinStatus = 201, roles = [MOD_ROLE]) {
     if (url.endsWith("/members/42") && init?.method === "PUT")
       return new Response(null, { status: joinStatus });
     if (url.endsWith("/members/42"))
-      return Response.json({ roles, joined_at: "2024-01-01T00:00:00Z" });
+      return memberResponse
+        ? memberResponse()
+        : Response.json({ roles, joined_at: "2024-01-01T00:00:00Z" });
     throw new Error("Unexpected Discord fixture request");
   });
   return calls;

@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EventFormPage } from "../src/admin/pages";
 import type { EventRow } from "../src/admin/store";
 import { renderSitePage } from "../src/site-page";
 
@@ -54,18 +53,6 @@ function textareaTag(markup: string): string {
 }
 
 describe("event description text limit templates", () => {
-  it.each(["new", "edit"] as const)(
-    "Hono %s form annotates the description textarea with the 1000 code-point limit",
-    (mode) => {
-      const html = String(EventFormPage({ mode, row, values: base, errors: {} }));
-      const tag = textareaTag(html);
-      expect(tag).toContain(`data-event-text-limit="${DESCRIPTION_MAX}"`);
-      // Native maxlength counts UTF-16 units, not code points; the island
-      // owns the measurement, as with the annotated inputs.
-      expect(tag).not.toContain("maxlength");
-    },
-  );
-
   it.each([
     ["new", () => renderSitePage({ kind: "admin-event-new", values: base, errors: {} })],
     ["edit", () => renderSitePage({ kind: "admin-event-edit", row, values: base, errors: {} })],

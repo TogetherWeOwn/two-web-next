@@ -1,4 +1,4 @@
-import type { Context } from "hono";
+import { type Context } from "../http/context";
 import { prefersHtmlError, varyAccept } from "../errors";
 import { bufferedMemberHtml } from "../member-reads";
 import { type AdminErrorPage, renderSitePage } from "../site-page";
@@ -7,7 +7,6 @@ import type { ValidationError } from "./validation";
 
 export function errorPage(
   c: Context<QueuePreviewVars>,
-  // Hono's text/html helpers only accept literal status codes.
   status: 404 | 422 | 503,
   page: Omit<AdminErrorPage, "kind">,
 ) {

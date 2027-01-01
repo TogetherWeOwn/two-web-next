@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { parse } from "parse5";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApp } from "../src/admin/routes";
+import { htmlText } from "./helpers/html-text";
+import { adminApp } from "./helpers/admin-app";
 import type { Db } from "../src/db/index";
 import { listFeatured } from "../src/admin/store";
 import { listJoinAttempts, listRoster, JOIN_RETENTION_DAYS } from "../src/admin/reads";
@@ -485,11 +486,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
             `/events/01K00000000000000000000011?roster_sort=${sort}&roster_order=${order}`,
           );
           const names = expected.map((r) => r.username ?? "Unknown member");
-          const positions = names.map((name) =>
-            html.indexOf(`<td>${name.replaceAll("&", "&amp;").replaceAll("'", "&#39;")}</td>`),
+          const rendered = [...html.matchAll(/<tr\b[^>]*>\s*<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(
+            (match) => htmlText(match[1]!),
           );
-          expect(positions.every((p) => p >= 0)).toBe(true);
-          expect(positions).toEqual([...positions].sort((a, b) => a - b));
+          expect(rendered).toEqual(names);
         }
       },
     );
@@ -667,7 +667,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(html).toContain('name="roster_sort" value="status"');
       expect(html).toContain('name="roster_order" value="asc"');
       expect(html).toContain('id="roster-q" name="roster_q" type="search" value="alice"');
-      expect(html).toContain('<script src="/islands/admin-event-editor.js" defer=""></script>');
+      expect(html).toContain('<script src="/islands/admin-event-editor.js" defer></script>');
       expect(html).toContain(
         '<form method="post" action="/admin/events/01K00000000000000000000011" data-event-editor="">',
       );

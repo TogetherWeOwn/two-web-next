@@ -1,31 +1,13 @@
-import { build } from "esbuild";
-import { workerNodeBuiltins } from "../ci/worker-node-builtins.mjs";
+import { kitWorkerBundle } from "./helpers/kit-worker-bundle";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { describe, expect, it } from "vitest";
 
 describe("fixed SSR clock in a local Worker", () => {
   for (const localBuild of [false, true]) {
     it(`requires the local build gate on the real loopback socket (${localBuild})`, async () => {
-      const bundle = await build({
-        stdin: {
-          contents:
-            'import app from "./src/index"; export default { fetch: (req, env, ctx) => app.fetch(req, env, ctx) };',
-          resolveDir: process.cwd(),
-          loader: "ts",
-        },
-        bundle: true,
-        write: false,
-        format: "esm",
-        platform: "browser",
-        target: "es2022",
-        conditions: ["workerd", "worker", "browser"],
-        external: ["node:*", "cloudflare:*"],
-        plugins: [workerNodeBuiltins],
-        ...(localBuild ? { define: { __TWO_LOCAL_CAPTURE__: "true" } } : {}),
-      });
       const options = {
         modules: true,
-        script: bundle.outputFiles![0]!.text,
+        script: await kitWorkerBundle(localBuild),
         compatibilityDate: "2026-09-29",
         compatibilityFlags: ["nodejs_compat"],
         host: "127.0.0.1",
