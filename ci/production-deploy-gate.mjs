@@ -1453,7 +1453,7 @@ export async function checkRollbackGate(env, fetchImpl = fetch, options = {}) {
 }
 
 export const PRODUCTION_DEPLOY_GATE_USAGE =
-  "Usage: node ci/production-deploy-gate.mjs [--credentials | --version-id | --rollback | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --ordinary-renderer | --kit-candidate | --help]\nWith no arguments, runs the full production gate.";
+  "Usage: node ci/production-deploy-gate.mjs <mode>\nModes: --credentials | --version-id | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --ordinary-renderer | --kit-candidate | --help";
 
 function usageError() {
   console.error(PRODUCTION_DEPLOY_GATE_USAGE);
@@ -1468,6 +1468,12 @@ async function runCli() {
   } else if (args.length > 1) {
     return usageError();
   }
+  if (args.length === 0 || mode === "--rollback") {
+    console.error(
+      "Production deploy and rollback CLI gates are retired. Use the production release or recovery workflow.",
+    );
+    return usageError();
+  }
 
   try {
     if (mode === "--help") {
@@ -1478,11 +1484,6 @@ async function runCli() {
     } else if (mode === "--version-id") {
       assertRollbackVersionId(process.env.ROLLBACK_VERSION_ID);
       console.log("Rollback version_id is a valid Worker Version ID");
-    } else if (mode === "--rollback") {
-      const evidence = await checkRollbackGate(process.env);
-      console.log(
-        `${process.env.ROLLBACK_ENVIRONMENT} rollback request and exact-SHA CI checks passed: scripts ${evidence.sha}, full CI run ${evidence.runId}, attempt ${evidence.runAttempt}`,
-      );
     } else if (mode === "--staging-soak") {
       const receipt = await verifyAllocationSoak(process.env);
       const { sample, workerVersion: serving } = receipt;
@@ -1649,15 +1650,6 @@ async function runCli() {
         resolve("."),
       );
       console.log("Inert Kit production candidate config matches root env.production");
-    } else if (args.length === 0) {
-      const evidence = await checkProductionGate(process.env);
-      assertProductionTarget(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-      const approval = evidence.autoApprove
-        ? `automated approval (staging ${evidence.staging.map((e) => `${e.workflow} run ${e.runId}`).join(", ")})`
-        : "review protection";
-      console.log(
-        `Production dispatch, enable flag, ${approval}, target and exact-SHA CI checks passed: ${evidence.sha}, full CI run ${evidence.runId}, attempt ${evidence.runAttempt}`,
-      );
     } else {
       usageError();
     }
