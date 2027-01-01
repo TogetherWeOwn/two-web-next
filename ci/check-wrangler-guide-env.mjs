@@ -45,10 +45,21 @@ const WRAPPER_OPTIONS = new Map([
   ["nice", "-n --adjustment"],
   ["nohup", ""],
 ]);
-const NPX_VALUE_OPTIONS = new Set(
-  "-p --package -w --workspace --cache --prefix --registry --userconfig --loglevel --script-shell --shell --fetch-retries --fetch-retry-factor --fetch-retry-mintimeout --fetch-retry-maxtimeout --fetch-timeout".split(
-    " ",
-  ),
+const DLX_VALUE_OPTIONS = new Set(
+  "-p --package --allow-build --cpu --libc --os --use-node-version".split(" "),
+);
+// npx keeps the following word with an option unless it is a switch or an inline value.
+// Include npm's Boolean configuration keys and aliases so adding a valued key needs no scanner change.
+const NPM_SWITCHES = new Set(
+  [
+    "all allow-same-version audit bin-links browser bypass-2fa color commit-hooks dangerously-allow-all-scripts description dev diff-ignore-all-space diff-name-only diff-no-prefix diff-text dry-run",
+    "engine-strict expect-results force foreground-scripts format-package-lock fund git-tag-version global global-style if-present ignore-extension ignore-scripts include-staged include-workspace-root include-attestations init-private install-links json",
+    "legacy-bundling legacy-peer-deps link long offline omit-lockfile-registry-resolved optional package-lock package-lock-only allow-unused-patches ignore-patch-failures ignore-existing keep-edit-dir parseable allow-scripts-pending allow-scripts-pin",
+    "prefer-dedupe prefer-offline prefer-online production progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional save-peer save-prod packages-all sign-git-commit sign-git-tag strict-peer-deps strict-allow-scripts strict-npmrc",
+    "strict-ssl timing unicode update-notifier usage version versions workspaces workspaces-update yes always-spawn shell-auto-fallback quiet silent verbose help local no porcelain readonly desc iwr ws d dd ddd q s a f g l S B D E O P ? H h v y",
+  ]
+    .join(" ")
+    .split(" "),
 );
 const TOK_RE =
   /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|>&[\d-]*|<&[\d-]*|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
@@ -92,7 +103,7 @@ function packageInvocation(tokens, start) {
     .replace(/@[\w.^~+-]+$/, "");
   let index = start + 1;
   if (runner === "pnpm" || runner === "yarn") {
-    while (tokens[index] && isOpt(tokens[index])) {
+    while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
       if (option === "--") break;
       index += /^(?:-C|--dir|-F|--filter|--filter-prod)$/.test(option) ? 2 : 1;
@@ -101,9 +112,9 @@ function packageInvocation(tokens, start) {
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
     if (subcommand === "dlx") {
-      while (tokens[index] && isOpt(tokens[index]) && tokens[index].value !== "--") {
+      while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
         const option = tokens[index].value;
-        index += option === "--package" || option === "-p" ? 2 : 1;
+        index += DLX_VALUE_OPTIONS.has(option) ? 2 : 1;
       }
     }
     if (tokens[index]?.value === "--") index++;
@@ -111,8 +122,9 @@ function packageInvocation(tokens, start) {
   }
   if (runner === "npm" && tokens[index]?.value === "exec") index++;
   else if (runner !== "npx") return undefined;
-  while (tokens[index] && isOpt(tokens[index])) {
+  while (tokens[index]?.value.startsWith("-")) {
     const option = tokens[index];
+    if (option.value === "--") return { index: index + 1 };
     const call = /^(?:-c|--call)(=|$)/.exec(option.value);
     if (call) {
       const script = call[1]
@@ -120,8 +132,12 @@ function packageInvocation(tokens, start) {
         : (tokens[index + 1]?.scriptValue ?? "");
       return { index, script };
     }
-    index += NPX_VALUE_OPTIONS.has(option.value) ? 2 : 1;
-    if (option.value === "--") break;
+    const key = option.value.replace(/^--?/, "");
+    const next = tokens[index + 1]?.value;
+    const isSwitch = key.startsWith("no-") || NPM_SWITCHES.has(key) || (runner === "npm" && key === "p");
+    const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
+    const hasBooleanValue = runner === "npm" && (next === "true" || next === "false");
+    index += hasValue && (!isSwitch || hasBooleanValue) ? 2 : 1;
   }
   return { index };
 }
