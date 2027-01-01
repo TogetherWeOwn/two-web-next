@@ -75,7 +75,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
           );
         },
         {
-          includeCommunityCounts: membersVisible,
+          includeCommunityCounts: isGet && membersVisible,
           includeOffers: dealsEnabled,
           countView: isGet,
           enqueueHydration: isGet,
@@ -142,7 +142,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     env.GAMES_INDEX_ENABLED === "true" ? "/games" : dealsEnabled ? "/deals?view=games" : null;
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   const community = membersVisible ? game.community : null;
-  if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
+  // HEAD skips the counts, so it cannot tell whether the corresponding GET includes them.
+  if (community || ranks?.community.length || (membersVisible && request.method === "HEAD"))
+    setHeaders({ "cache-control": "no-store" });
   const indexEnabled = env.GAMES_INDEX_ENABLED === "true";
   const savable = asked && offer && gameId && offer.state !== "not_listed";
   const withSortHref = <Rank extends { key: string }>(rank: Rank) => ({

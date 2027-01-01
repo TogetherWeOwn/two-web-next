@@ -7,10 +7,11 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogPayloads } from "./fixtures/catalog";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+import { siteApp } from "./helpers/site-app";
 
 const ENV_KEY = "__gameDetailEventsEnv";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const [game] = catalogPayloads;
+const [game, deal] = catalogPayloads;
 const eventRow = (key: string, startsAt: string, endsAt: string, title = `Night ${key}`) => [
   key,
   title,
@@ -18,7 +19,10 @@ const eventRow = (key: string, startsAt: string, endsAt: string, title = `Night 
   endsAt,
 ];
 
-type Handler = (sql: string) => Promise<{ rows: unknown[] }> | { rows: unknown[] };
+type Handler = (
+  sql: string,
+  params: unknown[],
+) => Promise<{ rows: unknown[] }> | { rows: unknown[] };
 type Load = (args: unknown) => Promise<{
   upcomingEvents: unknown[];
   community: unknown;
@@ -30,21 +34,23 @@ let scratch = "";
 
 const shared = () =>
   (globalThis as Record<string, unknown>)[ENV_KEY] as { env: Record<string, unknown> };
+const readsCommunityCounts = (sql: string) =>
+  sql.includes("metric IN ('owned', 'played_this_month')");
 
 function useDb(events: Handler, catalog: Handler = () => ({ rows: [game!.row] })) {
   shared().env.ADMIN_DB = drizzle(async (sql: string, params: unknown[]) => {
     queries.push({ sql, params });
-    if (sql.includes('from "events"')) return events(sql);
-    return sql.includes("cover_url") ? catalog(sql) : { rows: [] };
+    if (sql.includes('from "events"')) return events(sql, params);
+    return sql.includes("cover_url") ? catalog(sql, params) : { rows: [] };
   });
 }
 
 const isEventsRead = ({ sql }: { sql: string }) => sql.includes('from "events"');
 
-async function runLoad(method = "GET") {
-  const url = new URL(`https://next.example.test${game!.path}`);
+async function runLoad(method = "GET", slug = "example-game") {
+  const url = new URL(`https://next.example.test/games/${slug}`);
   return load({
-    params: { slug: "example-game" },
+    params: { slug },
     url,
     locals: { requestId: "r1" },
     request: new Request(url, { method }),
@@ -120,14 +126,12 @@ describe("game page upcoming events read", () => {
     { method: "GET", linking: "false", countReads: 0, statements: 3 },
     { method: "HEAD", linking: "false", countReads: 0, statements: 2 },
     { method: "GET", linking: "true", countReads: 1, statements: 3 },
-    { method: "HEAD", linking: "true", countReads: 1, statements: 2 },
+    { method: "HEAD", linking: "true", countReads: 0, statements: 2 },
   ])(
     "$method with Steam linking $linking uses $countReads Community count subqueries across $statements statements",
     async ({ method, linking, countReads, statements }) => {
       shared().env.STEAM_LINKING_ENABLED = linking;
       const community = { owned: 15 };
-      const readsCommunityCounts = (sql: string) =>
-        sql.includes("metric IN ('owned', 'played_this_month')");
       useDb(
         () => ({ rows: [] }),
         (sql) => ({
@@ -137,11 +141,28 @@ describe("game page upcoming events read", () => {
 
       const data = await runLoad(method);
 
-      expect(data.community).toEqual(countReads ? community : null);
       expect(queries).toHaveLength(statements);
       expect(queries.filter(({ sql }) => readsCommunityCounts(sql))).toHaveLength(countReads);
+      expect(data.community).toEqual(countReads ? community : null);
     },
   );
+
+  it("serves a bodyless HEAD without reading Community counts on the Steam-linking origin", async () => {
+    const env = shared().env;
+    env.STEAM_LINKING_ENABLED = "true";
+    useDb(
+      () => ({ rows: [] }),
+      (sql) => ({
+        rows: [{ ...game!.row, community: readsCommunityCounts(sql) ? { owned: 15 } : null }],
+      }),
+    );
+    const response = await siteApp.request(game!.path, { method: "HEAD" }, env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+    expect(queries.filter(({ sql }) => sql.includes("cover_url"))).toHaveLength(1);
+    expect(queries.filter(({ sql }) => readsCommunityCounts(sql))).toHaveLength(0);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
 
   it("reads published public columns for the exact catalog name, soonest first, capped at three", async () => {
     useDb(() => ({ rows: [eventRow("e1", "2099-07-04T19:00:00Z", "2099-07-04T21:00:00Z")] }));
@@ -204,6 +225,91 @@ describe("game page upcoming events read", () => {
 });
 
 describe("game page upcoming events markup", () => {
+  const namesakes = [
+    {
+      slug: "example-game",
+      igdbId: 42,
+      appId: 420,
+      community: null,
+      offers: null,
+      storeText: "There are no verified offers for this game right now.",
+      offerMarkup: 'href="https://store.steampowered.com/app/420/"',
+    },
+    {
+      slug: "example-game-namesake",
+      igdbId: 43,
+      appId: 421,
+      community: { owned: 25 },
+      offers: [{ ...deal!.row, slug: "example-game-namesake" }],
+      storeText: "Official store offers",
+      offerMarkup: 'id="game-prices"',
+    },
+  ];
+
+  it.each(namesakes)(
+    "preserves load and rendered output for $slug when Community counts are omitted",
+    async ({ slug, appId, community, offers, storeText, offerMarkup }) => {
+      shared().env.DEALS_HUB_ENABLED = "true";
+      shared().env.GAME_PRICES_ENABLED = "true";
+      useDb(
+        () => ({
+          rows: [eventRow("shared-night", "2099-07-04T19:00:00Z", "2099-07-04T21:00:00Z")],
+        }),
+        (sql, params) => {
+          const row = namesakes.find((candidate) => params.at(-1) === candidate.slug);
+          return {
+            rows: row
+              ? [
+                  {
+                    ...game!.row,
+                    igdb_id: row.igdbId,
+                    steam_app_id: row.appId,
+                    offers: row.offers,
+                    community: readsCommunityCounts(sql) ? row.community : null,
+                  },
+                ]
+              : [],
+          };
+        },
+      );
+      shared().env.STEAM_LINKING_ENABLED = "true";
+      const included = await runLoad("GET", slug);
+      expect(queries.filter(({ sql }) => readsCommunityCounts(sql))).toHaveLength(1);
+      queries.length = 0;
+      shared().env.STEAM_LINKING_ENABLED = "false";
+      const omitted = await runLoad("GET", slug);
+      expect(queries.filter(({ sql }) => readsCommunityCounts(sql))).toHaveLength(0);
+
+      expect(included.community).toEqual(community);
+      expect(omitted).toEqual({ ...included, community: null });
+      expect(omitted).toMatchObject({
+        catalogTitle: "Example Game",
+        slug,
+        prices: null,
+        deals: offers ? [{ slug, amount: 19.99 }] : [],
+        ...(offers ? {} : { steamFallbackUrl: `https://store.steampowered.com/app/${appId}/` }),
+        upcomingEvents: [{ eventKey: "shared-night" }],
+      });
+
+      const { renderPage, cleanup } = await createKitSsrRenderer(
+        "web/src/routes/games/[slug]/+page.svelte",
+      );
+      try {
+        const html = renderPage(omitted);
+        expect(html).toBe(renderPage({ ...included, community: null }));
+        expect(html).toContain(storeText);
+        expect(html).toContain(offerMarkup);
+        expect(html).toContain('href="/e/shared-night"');
+        expect(html).not.toContain("members on Steam");
+        const includedHtml = renderPage(included);
+        if (community) expect(includedHtml).toContain("25+ members on Steam");
+        else expect(includedHtml).toBe(html);
+      } finally {
+        cleanup();
+      }
+    },
+  );
+
   it("renders UTC times and event links, and nothing extra without events", async () => {
     const { renderPage, cleanup } = await createKitSsrRenderer(
       "web/src/routes/games/[slug]/+page.svelte",
