@@ -209,7 +209,7 @@ function collectTests(suites, out, addDiagnostic, maxJourneys, parents = []) {
           addDiagnostic("report_too_large");
           return;
         }
-        out.push({ file, title, test, path, specId: spec.id });
+        out.push({ file, title, test, path, spec });
       }
     }
     collectTests(collection(suite, "suites", addDiagnostic), out, addDiagnostic, maxJourneys, path);
@@ -219,31 +219,44 @@ function collectTests(suites, out, addDiagnostic, maxJourneys, parents = []) {
 function inconsistentReport({ stats, config }, rows, counts) {
   // Playwright's stats describe the selected run, even for grep, shards and project filters.
   if (
-    stats !== undefined &&
-    (stats?.expected !== counts.passed ||
-      stats?.skipped !== counts.skipped ||
-      stats?.flaky !== counts.flaky ||
-      stats?.unexpected !== counts.failed - counts.flaky)
+    !isRecord(stats) ||
+    stats.expected !== counts.passed ||
+    stats.skipped !== counts.skipped ||
+    stats.flaky !== counts.flaky ||
+    stats.unexpected !== counts.failed - counts.flaky
   ) {
     return true;
   }
 
-  // A repeated row can mask a missing one without changing any headline count.
-  if (!Array.isArray(config?.projects)) return false;
-  const limits = new Map();
+  if (!Array.isArray(config?.projects) || !config.projects.length) return true;
+  const projects = new Map();
   for (const project of config.projects) {
-    if (Number.isSafeInteger(project?.repeatEach)) limits.set(project.id, project.repeatEach);
-  }
-  const seen = new Map();
-  for (const { specId, test } of rows) {
-    const { projectId } = test;
-    if (typeof specId !== "string" || typeof projectId !== "string" || !limits.has(projectId)) {
-      continue;
+    if (
+      typeof project?.id !== "string" ||
+      (project.id === "" && project.name !== "") ||
+      projects.has(project.id) ||
+      !Number.isSafeInteger(project.repeatEach) ||
+      project.repeatEach < 1
+    ) {
+      return true;
     }
-    const key = JSON.stringify([specId, projectId]);
+    projects.set(project.id, project);
+  }
+
+  const seen = new Map();
+  const specsById = new Map();
+  for (const { spec, file, title, path, test } of rows) {
+    const project = projects.get(test.projectId);
+    if (!project || typeof spec.id !== "string" || !spec.id.trim()) return true;
+    if (typeof project.name === "string" && project.name !== test.projectName) return true;
+
+    // Repeats can be merged into one spec or serialized with separate IDs.
+    const key = JSON.stringify([file, path, title, test.projectId]);
     const count = (seen.get(key) ?? 0) + 1;
-    if (count > limits.get(projectId)) return true;
+    if (count > project.repeatEach) return true;
     seen.set(key, count);
+    if (specsById.has(spec.id) && specsById.get(spec.id) !== spec) return true;
+    specsById.set(spec.id, spec);
   }
   return false;
 }

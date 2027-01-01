@@ -18,11 +18,25 @@ import { runGate } from "../../ci/check-staging-journeys.mjs";
 import { formatLedgerMarkdown, REPORT_LIMITS, summarizeJourneys } from "./journey-ledger.mjs";
 
 const spec = (title = "fixture journey") => ({
+  id: title,
   file: "e2e/staging/auth.spec.ts",
   title,
-  tests: [{ projectName: "chromium", status: "expected", results: [], annotations: [] }],
+  tests: [
+    {
+      projectId: "chromium",
+      projectName: "chromium",
+      status: "expected",
+      results: [],
+      annotations: [],
+    },
+  ],
 });
-const report = (specs = [spec()]) => ({ suites: [{ specs }], errors: [] });
+const report = (specs = [spec()]) => ({
+  config: { projects: [{ id: "chromium", name: "chromium", repeatEach: 1 }] },
+  suites: [{ specs }],
+  errors: [],
+  stats: { expected: specs.length, skipped: 0, unexpected: 0, flaky: 0 },
+});
 const code = (summary, value) => summary.diagnostics.find((entry) => entry.code === value);
 
 function scratch(t) {
@@ -72,12 +86,65 @@ function listReport() {
   };
 }
 
-for (const fault of ["missing project row", "duplicate project replacing another"]) {
+for (const [fault, projects, change] of [
+  [
+    "missing project row",
+    ["chromium", "mobile-375"],
+    (input) => input.suites[0].specs[0].tests.pop(),
+  ],
+  [
+    "missing row without stats",
+    ["chromium", "mobile-375"],
+    (input) => {
+      input.suites[0].specs[0].tests.pop();
+      delete input.stats;
+    },
+  ],
+  ["duplicate project replacing another", ["chromium", "mobile-375", "mobile-375"], () => {}],
+  [
+    "duplicate without config",
+    ["chromium", "mobile-375", "mobile-375"],
+    (input) => delete input.config,
+  ],
+  [
+    "duplicate with unusable repeat counts",
+    ["chromium", "mobile-375", "mobile-375"],
+    (input) => {
+      input.config.projects[1].repeatEach = "2";
+    },
+  ],
+  [
+    "duplicate for an unknown project",
+    ["chromium", "mobile-375", "mobile-375"],
+    (input) => {
+      input.config.projects.splice(1, 1);
+    },
+  ],
+  [
+    "duplicate with missing identifiers",
+    ["chromium", "mobile-375", "mobile-375"],
+    (input) => {
+      const [spec] = input.suites[0].specs;
+      delete spec.id;
+      delete spec.tests[2].projectId;
+    },
+  ],
+  [
+    "duplicate without project IDs or names",
+    ["chromium", "default", "default"],
+    (input) => {
+      const [spec] = input.suites[0].specs;
+      delete spec.id;
+      spec.tests[1] = { status: "expected" };
+      spec.tests[2] = { status: "expected" };
+    },
+  ],
+]) {
   test(`journey accounting rejects a ${fault} and retains the actual rows`, (t) => {
     const input = listReport();
     const { tests } = input.suites[0].specs[0];
-    if (fault === "missing project row") tests.pop();
-    else tests[2] = { ...tests[1] };
+    if (projects.length === 3) tests[2] = { ...tests[1] };
+    change(input);
     const paths = scratch(t);
     writeFileSync(paths.reportPath, JSON.stringify(input));
     assert.equal(runGate(paths), 2);
@@ -86,9 +153,84 @@ for (const fault of ["missing project row", "duplicate project replacing another
     assert.ok(code(summary, "report_invalid_shape"));
     assert.equal(summary.counts.passed, tests.length);
     assert.equal(summary.counts.failed, 0);
-    assert.equal(summary.journeys.length, tests.length);
+    assert.deepEqual(
+      summary.journeys.map(({ name, file, project, status, reason }) => [
+        name,
+        file,
+        project,
+        status,
+        reason,
+      ]),
+      projects.map((project) => [
+        project === "default" ? "calendar" : `calendar [${project}]`,
+        "events-list.spec.ts",
+        project,
+        "passed",
+        null,
+      ]),
+    );
   });
 }
+
+for (const [label, change] of [
+  ["missing projects", (r) => delete r.config.projects],
+  [
+    "empty projects",
+    (r) => {
+      r.config.projects = [];
+    },
+  ],
+  ["duplicate project ID", (r) => r.config.projects.push({ ...r.config.projects[0] })],
+  ["missing repeat limit", (r) => delete r.config.projects[0].repeatEach],
+  [
+    "zero repeat limit",
+    (r) => {
+      r.config.projects[0].repeatEach = 0;
+    },
+  ],
+  ["missing spec ID", (r) => delete r.suites[0].specs[0].id],
+  ["missing project ID", (r) => delete r.suites[0].specs[0].tests[0].projectId],
+  [
+    "unknown project ID",
+    (r) => {
+      r.suites[0].specs[0].tests[0].projectId = "unknown";
+    },
+  ],
+  [
+    "mismatched project name",
+    (r) => {
+      r.suites[0].specs[0].tests[0].projectName = "mobile-375";
+    },
+  ],
+]) {
+  test(`staging accounting rejects ${label} even with matching totals`, () => {
+    const input = listReport();
+    change(input);
+    const summary = summarizeJourneys(input);
+    assert.equal(summary.verdict, "fail");
+    assert.ok(code(summary, "report_invalid_shape"));
+  });
+}
+
+test("staging accounting rejects missing and invalid stats", async (t) => {
+  for (const [label, stats] of [
+    ["missing", undefined],
+    ["null", null],
+    ["array", []],
+    ["partial", { expected: 3 }],
+    ["negative", { expected: 3, skipped: -1, unexpected: 0, flaky: 0 }],
+    ["numeric string", { expected: "3", skipped: 0, unexpected: 0, flaky: 0 }],
+  ]) {
+    await t.test(label, () => {
+      const input = listReport();
+      if (stats === undefined) delete input.stats;
+      else input.stats = stats;
+      const summary = summarizeJourneys(input);
+      assert.equal(summary.verdict, "fail");
+      assert.ok(code(summary, "report_invalid_shape"));
+    });
+  }
+});
 
 test("journey accounting follows the reported scope, skips and repeat count", () => {
   const input = listReport();
@@ -106,6 +248,62 @@ test("journey accounting follows the reported scope, skips and repeat count", ()
   tests.push({ ...tests[0] });
   input.stats.expected = 2;
   assert.equal(summarizeJourneys(input).verdict, "pass");
+});
+
+test("journey accounting retains results from an interrupted Playwright run", () => {
+  const input = listReport();
+  const { tests } = input.suites[0].specs[0];
+  tests[1].status = tests[2].status = "skipped";
+  tests[1].results = [{ status: "interrupted" }];
+  tests[2].results = [];
+  input.stats.expected = 1;
+  input.stats.skipped = 2;
+  const summary = summarizeJourneys(input);
+  assert.equal(code(summary, "report_invalid_shape"), undefined);
+  assert.deepEqual(
+    summary.journeys.map(({ project, status }) => [project, status]),
+    [
+      ["chromium", "passed"],
+      ["mobile-375", "skipped"],
+      ["reduced-motion", "skipped"],
+    ],
+  );
+});
+
+test("journey accounting accepts distinct repeat specs and rejects a substituted repeat", () => {
+  const input = listReport();
+  const { specs } = input.suites[0];
+  const [first] = specs;
+  first.tests.splice(1);
+  input.stats.expected = 2;
+  input.config.projects[0].repeatEach = 2;
+  specs.push({ ...first, id: "list-repeat-1", tests: [{ ...first.tests[0] }] });
+  const summary = summarizeJourneys(input);
+  assert.equal(summary.verdict, "pass");
+  assert.equal(summary.journeys.length, 2);
+  specs[1].id = first.id;
+  const substituted = summarizeJourneys(input);
+  assert.equal(substituted.verdict, "fail");
+  assert.ok(code(substituted, "report_invalid_shape"));
+  assert.deepEqual(substituted.journeys, summary.journeys);
+});
+
+test("journey accounting allows unnamed projects and projects with the same name", () => {
+  const input = listReport();
+  const { tests } = input.suites[0].specs[0];
+  input.config.projects = [
+    { id: "", name: "", repeatEach: 2 },
+    { id: "1", name: "", repeatEach: 1 },
+  ];
+  tests[0].projectId = tests[1].projectId = "";
+  tests[2].projectId = "1";
+  for (const test of tests) test.projectName = "";
+  const summary = summarizeJourneys(input);
+  assert.equal(summary.verdict, "pass");
+  assert.deepEqual(
+    summary.journeys.map(({ project }) => project),
+    ["default", "default", "default"],
+  );
 });
 
 test("journey accounting rejects repeats above the configured limit", () => {
