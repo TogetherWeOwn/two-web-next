@@ -67,7 +67,7 @@ Other signed-in members can see your profile, including activity statistics supp
 
 People who can see the voice lobby can see cards showing a member's name, room link, visible game and optional note.
 
-Public game and deal pages can show totals drawn from visible game activity, profile games and participating linked accounts. A count can be as small as one. Someone who knows the group might work out who played.
+Public game and deal pages can show Community counts for game ownership and monthly play, based on participating linked Steam accounts. We show a count only when it represents at least 10 members and round it down to the nearest multiple of 5. Someone who knows the group might work out who played.
 
 Wishlist entries can contribute to Community rankings unless you opt out. Saved editions and ignore entries do not count toward rankings.
 
@@ -84,7 +84,7 @@ Discord, Steam, IGDB, Twitch, YouTube, NNTune and game stores supply or receive 
 These are our current cleanup schedules. The purpose of each record, your requests and applicable duties can shorten the period or require us to keep specific evidence.
 
 - Account and profile details support your membership until you remove them or your account is deleted. We clean up expired sessions. We keep the date of your latest sign-in until your website data is deleted, even after you sign out. We use it only to decide when wishlists, saved game editions, price alerts and alert email addresses have gone 12 months without a sign-in. If you already have any of these but no saved date when we confirm that this recording works, we save that date instead. Counters used to limit requests expire after five minutes and can remain until a later request clears them.
-- Wishlist entries and saved game editions expire after 12 months without sign-in. Ignore entries have no inactivity expiry. You can remove entries, and website data deletion removes them.
+- Wishlist entries and saved game editions expire after 12 months without sign-in when automatic inactivity cleanup is enabled and sign-in records have been verified. Ignore entries have no inactivity expiry. You can remove these entries yourself. Website data deletion removes your account's wishlist entries, ignore entries and saved editions. For editions saved only in your browser, clear this site's cookies in your browser settings.
 - We use 13 months of join attempts, raw presence, voice and server events to compare years, recover statistics and investigate disputes. We use 25 months of detailed attendance, reactions, votes, closed lobby cards and room activity for season comparisons. Search and board-view records follow the same 25-month schedule. XP, streaks, badges and totals support recognition while they remain in use.
 - Member access logs and cached Discord audit entries follow a two-year schedule. Support transcript schedules run for 90 days or two years after closing. Check the notice in your ticket for the period that applies to you. Moderation and edit histories follow a three-year schedule. Content keeps its author's ID while it remains available.
 - Cloudflare request, error, trace and Steam troubleshooting logs generally expire within seven days. Steam logs can include your Steam ID. Cloudflare gives us seven days of detailed web measurements and up to six months of trends. Short-link counters cover three months.
@@ -117,7 +117,7 @@ Use `/privacy delete` to request deletion of your bot data in this server. Check
 
 If we learn that a member lives in the EU/EEA or the UK, we end their membership and delete their data as described in this section.
 
-Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details, game lists, saved editions and price alerts. Bot deletion covers your activity, scores, room and lobby records, music and preferences in that server. Messages already posted in Discord can remain there. Ask a moderator about removing them.
+Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details, game lists, editions saved to your account and price alerts. Editions saved only in your browser stay there after website data deletion. To remove them, clear this site's cookies in your browser settings. Bot deletion covers your activity, scores, room and lobby records, music and preferences in that server. Messages already posted in Discord can remain there. Ask a moderator about removing them.
 
 When you request deletion, we may keep separate safety, access, authorship, accounting and technical records where allowed for the purposes above. Restricted backup copies can remain until they rotate out. We use limited records of requests and choices to show what we did. Signing in or taking part again can create new records unless a restriction applies.
 

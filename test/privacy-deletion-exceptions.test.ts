@@ -20,7 +20,7 @@ describe("deletion-exception inventory", () => {
   it("names what website and bot deletion each cover", () => {
     const deletion = deletionSection(POLICY_MARKDOWN);
     expect(deletion).toContain(
-      "Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details, game lists, saved editions and price alerts.",
+      "Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details, game lists, editions saved to your account and price alerts.",
     );
     expect(deletion).toContain(
       "Bot deletion covers your activity, scores, room and lobby records, music and preferences in that server.",
