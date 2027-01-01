@@ -331,7 +331,7 @@ function commandSubstitutionEnd(text, start, opener) {
 }
 
 // Quotes in expandable text are data until a substitution opens a shell.
-function expandCommandSubstitutions(text, line) {
+function expandCommandSubstitutions(text, line, input) {
   const openers = /\\[\s\S]|\$\(|`/g;
   const segments = [];
   let from = 0;
@@ -342,7 +342,9 @@ function expandCommandSubstitutions(text, line) {
     const start = openers.lastIndex;
     const end = commandSubstitutionEnd(text, start, opener);
     if (end === -1) break;
-    segments.push(...tokenizeSegments(text.slice(start, end), line + nl(text.slice(0, start))));
+    segments.push(
+      ...tokenizeSegments(text.slice(start, end), line + nl(text.slice(0, start)), input),
+    );
     remainder += text.slice(from, match.index) + SHELL_EXPANSION;
     from = end + 1;
     openers.lastIndex = from;
@@ -411,6 +413,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     hereDocOperator = null,
     delimiterDoc = null,
     hereString = null,
+    // Word expansion sees the pipeline input before command-local redirects.
+    expansionInput = inheritedInput,
     stdin = inheritedInput,
     stdoutRedirected = false;
   const finishRedirection = () => {
@@ -459,6 +463,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     } else {
       stdin = inheritedInput;
     }
+    expansionInput = stdin;
     toks = [];
     hereDocOperator = delimiterDoc = null;
     hereString = null;
@@ -467,7 +472,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     stdoutRedirected = false;
   };
   const consumeHereDocs = () => {
-    for (const { delimiter, stripTabs, expand, execute } of hereDocs) {
+    for (const { delimiter, stripTabs, expand, execute, input } of hereDocs) {
       const start = re.lastIndex;
       const firstLine = line;
       let closingLineStart = start;
@@ -495,7 +500,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
       }
       let body = text.slice(start, bodyEnd);
       if (expand) {
-        const { segments, remainder } = expandCommandSubstitutions(body, firstLine);
+        const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input);
         segs.push(...segments);
         // An expanding heredoc removes escapes before the child shell reads it.
         body = remainder.replace(/\\(\n|[$`\\])/g, (_, escaped) =>
@@ -522,7 +527,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
         re.lastIndex = end + 1;
         raw = text.slice(m.index, re.lastIndex);
         substituted = !hereDocOperator && !delimiterDoc;
-        if (substituted) segs.push(...tokenizeSegments(text.slice(start, end), line));
+        if (substituted)
+          segs.push(...tokenizeSegments(text.slice(start, end), line, expansionInput));
       }
     }
     if (raw === "\n" || SEP_RE.test(raw)) {
@@ -582,6 +588,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
         delimiter: "",
         stripTabs: hereDocOperator.endsWith("-"),
         expand: true,
+        input: expansionInput,
         execute: false,
       };
       hereDocs.push(delimiterDoc);
@@ -598,7 +605,11 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
     }
     let scriptValue = val;
     if (raw[0] === '"') {
-      const { segments, remainder } = expandCommandSubstitutions(raw.slice(1, -1), line);
+      const { segments, remainder } = expandCommandSubstitutions(
+        raw.slice(1, -1),
+        line,
+        expansionInput,
+      );
       segs.push(...segments);
       scriptValue = unquoteDouble(remainder);
     }

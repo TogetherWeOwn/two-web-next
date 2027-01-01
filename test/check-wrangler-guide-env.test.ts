@@ -291,6 +291,13 @@ describe("wrangler guide env guard", () => {
 
   it.each([
     "coproc COMMAND",
+    "bash -c 'cat <<INNER\n$(bash -s)\nINNER' <<'OUTER'\nCOMMAND\nOUTER",
+    "bash -c 'echo \"$(bash -s)\"' <<'EOF'\nCOMMAND\nEOF",
+    "bash -c 'echo \"`bash -s`\"' <<'EOF'\nCOMMAND\nEOF",
+    "cat <<'EOF' | bash -c 'v=$(bash -s)'\nCOMMAND\nEOF",
+    "bash -c 'v=$(bash -s)' <<< 'COMMAND'",
+    "bash -c 'v=`bash -s`' <<< 'COMMAND'",
+    "cat <<'EOF' | echo \"$(bash -s)\"\nCOMMAND\nEOF",
     "bash <<'EOF'\ncoproc COMMAND\nEOF",
     "flock /tmp/deploy.lock COMMAND",
     "flock -xw 2 /tmp/l COMMAND",
@@ -399,6 +406,11 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    ["substitution reads file", "bash -c 'v=$(bash -s <input)' <<< 'wrangler deploy'"],
+    ["substitution data consumer", "bash -c 'v=$(cat)' <<< 'wrangler deploy'"],
+    ["substitution replacement pipe", "bash -c 'v=$(echo ok | bash -s)' <<< 'wrangler deploy'"],
+    ["redirect after expansion", "echo \"$(bash -s)\" <<'EOF'\nwrangler deploy\nEOF"],
+    ["redirect before expansion", "echo <<'EOF' \"$(bash -s)\"\nwrangler deploy\nEOF"],
     ["flock data consumer", "flock /tmp/l -c 'cat' <<'EOF'\nwrangler deploy\nEOF"],
     ["inner file redirect", "bash -c 'bash -s <input' <<'EOF'\nwrangler deploy\nEOF"],
     ["inner pipe overrides input", "bash -c 'echo ok | bash -s' <<< 'wrangler deploy'"],
