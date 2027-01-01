@@ -341,7 +341,8 @@ function rewriteNpxArgs(tokens, start) {
   return args;
 }
 const TOK_RE =
-  /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[A-Za-z0-9._-]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
+const PLACEHOLDER_RE = /^<[A-Za-z0-9._-]+>$/;
 // Braces are ordinary words unless the compound-command parser recognizes a group.
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&()`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&|<&|<>|>\||[<>])$/;
@@ -561,7 +562,7 @@ function packageInvocation(tokens, start) {
       i++;
       continue;
     }
-    if (option.value === "--") {
+    if (option.value === "--" || /^-{2,}$/.test(option.value)) {
       i++;
       if (needsExec) {
         if (!isNpmExec(args[i]?.value)) return undefined;
@@ -574,21 +575,45 @@ function packageInvocation(tokens, start) {
     const rawKey = (eq >= 0 ? option.value.slice(0, eq) : option.value).replace(/^-+/, "");
     const resolved = npmOption(rawKey);
     if (resolved.isCall) {
+      // nopt splits "=" before String validation, trims string values, refuses a
+      // following -flag, and turns a bare --call before "--" or EOF into "true".
+      if (eq >= 0) {
+        const rawVal = option.value.slice(eq + 1);
+        const scriptVal = option.scriptValue.slice(option.scriptValue.indexOf("=") + 1);
+        if (/^-{2,}$/.test(rawVal)) {
+          pendingCall = { index: option.origIndex, script: "true" };
+          i++;
+          break;
+        }
+        if (/^-{1,2}[^-]+/.test(rawVal)) {
+          pendingCall = undefined;
+          args.splice(i + 1, 0, {
+            value: rawVal,
+            scriptValue: scriptVal,
+            origIndex: option.origIndex,
+          });
+          i++;
+          continue;
+        }
+        const trimmed = scriptVal.trim();
+        pendingCall = trimmed ? { index: option.origIndex, script: trimmed } : undefined;
+        i++;
+        continue;
+      }
       const next = args[i + 1];
-      const nextFlag = next !== undefined && /^-{1,2}[^-]+/.test(next.value);
-      const separate = eq < 0 && next !== undefined && !nextFlag && next.value !== "--";
-      // nopt sets a bare --call before "--" or EOF to "true", whereas --call= or -c ""
-      // produces an empty string that libnpmexec ignores in favor of positional args.
-      const script =
-        eq >= 0
-          ? option.scriptValue.slice(option.scriptValue.indexOf("=") + 1)
-          : separate
-            ? next.scriptValue
-            : nextFlag
-              ? ""
-              : "true";
-      pendingCall = script ? { index: option.origIndex, script } : undefined;
-      i += separate ? 2 : 1;
+      if (next === undefined || /^-{2,}$/.test(next.value)) {
+        pendingCall = { index: option.origIndex, script: "true" };
+        i++;
+        continue;
+      }
+      if (/^-{1,2}[^-]+/.test(next.value)) {
+        pendingCall = undefined;
+        i++;
+        continue;
+      }
+      const trimmed = next.scriptValue.trim();
+      pendingCall = trimmed ? { index: option.origIndex, script: trimmed } : undefined;
+      i += 2;
       continue;
     }
     const next = args[i + 1]?.value;
@@ -1312,10 +1337,18 @@ function tokenizeSegments(
       re.lastIndex = end === -1 ? text.length : end;
       continue;
     }
+    // Keep angle-bracket placeholders only for Wrangler arguments; elsewhere "<word>" is two redirects.
+    if (
+      PLACEHOLDER_RE.test(raw) &&
+      !WRANGLER_EXE.test(toks[resolveInvocation([...toks]).index]?.value ?? "")
+    ) {
+      re.lastIndex = m.index + 1;
+      raw = "<";
+    }
     // An IO number applies only at a word boundary; digits adjoining a word belong to it.
     if (
       (join || delimiterDoc || hereString?.started || redirectWord === "joined") &&
-      !/^<[^<>\n'"`;|&()]+>$/.test(raw) &&
+      !PLACEHOLDER_RE.test(raw) &&
       /^\d+[<>]/.test(raw) &&
       REDIR_RE.test(raw)
     ) {
@@ -1331,7 +1364,7 @@ function tokenizeSegments(
       }
       raw = operator;
     }
-    if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
+    if (!PLACEHOLDER_RE.test(raw) && REDIR_RE.test(raw)) {
       // Descriptor numbers are decimal. Normalize only after counting physical lines.
       raw = raw.replace(/^0+(?=\d)/, "");
       finishRedirection();
