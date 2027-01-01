@@ -1391,14 +1391,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       onTestFinished(() => fetcher.mockRestore());
 
+      const bindings = {
+        ...env,
+        ADMIN_DB: db,
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.invalid",
+        GDA_API_KEY: "fixture",
+      };
       const { deals, expiring } = await readDealsHub(
-        {
-          ...env,
-          ADMIN_DB: db,
-          GDA_ENABLED: "true",
-          GDA_API_URL: "https://gda.invalid",
-          GDA_API_KEY: "fixture",
-        },
+        bindings,
         { route: "/deals", requestId: undefined },
         store,
         new Request("https://example.test/deals?price=low"),
