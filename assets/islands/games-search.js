@@ -173,7 +173,13 @@
   // search is sent.
   main.addEventListener("input", (event) => {
     var form = searchForm(event.target);
-    if (!form || pending || navigator.connection?.saveData) return;
+    if (!form || pending?.back) return;
+    // A submitted search would replace the field while the visitor is editing it.
+    if (pending) {
+      settle();
+      drop();
+    }
+    if (navigator.connection?.saveData) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
       var path = searchPath(form);
