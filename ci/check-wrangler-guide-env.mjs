@@ -368,13 +368,12 @@ function isGroupPrefix(raw, previous) {
 function logicalWord(text, tokens, raw) {
   if (!/^[a-zA-Z-]+$/.test(raw)) return raw;
   while (text.startsWith("\\\n", tokens.lastIndex)) {
-    const before = tokens.lastIndex;
     do tokens.lastIndex += 2;
     while (text.startsWith("\\\n", tokens.lastIndex));
     const next = tokens.lastIndex;
     const fragment = tokens.exec(text);
     if (!fragment || fragment.index !== next || !/^[a-zA-Z-]+$/.test(fragment[0])) {
-      tokens.lastIndex = before;
+      tokens.lastIndex = next;
       break;
     }
     raw += fragment[0];
@@ -686,7 +685,8 @@ function tokenizeSegments(
   };
   for (let m; (m = re.exec(text)) !== null; ) {
     let raw = logicalWord(text, re, m[0]);
-    if (raw !== m[0]) line += nl(text.slice(m.index, re.lastIndex));
+    // Each removed backslash-newline pair accounts for one physical line.
+    line += (re.lastIndex - m.index - raw.length) / 2;
     let substituted = false;
     // Redirect operands expand after earlier redirects. Ordinary arguments expand first.
     const input = hereString ? hereString.input : redirection ? stdin : expansionInput;
