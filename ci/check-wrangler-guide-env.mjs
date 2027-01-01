@@ -203,6 +203,8 @@ function packageInvocation(tokens, start) {
       consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
     }
     const subcommand = tokens[index]?.value;
+    // With no package script named wrangler, pnpm dispatches the local binary.
+    if (runner === "pnpm" && subcommand === "wrangler") return { index };
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
     if (subcommand === "dlx") {
@@ -345,6 +347,7 @@ function skipHereDoc(text, re, { delimiter, stripTabs, expand }) {
 }
 
 const compoundEnd = new Map([
+  ["case", "esac"],
   ["if", "fi"],
   ["while", "done"],
   ["until", "done"],
@@ -371,6 +374,7 @@ function commandSubstitutionEnd(text, start, opener) {
   const pending = [];
   let delimiterDoc = null;
   const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
+  const caseDepths = opener === "case" ? [1] : [];
   let commandPosition = true;
   let braces = opener === "{" ? 1 : 0;
   let depth = 1;
@@ -406,11 +410,13 @@ function commandSubstitutionEnd(text, start, opener) {
         continue;
       }
     }
-    if (endings.length && !/^[ \t]+$/.test(raw)) {
+    if (!/^[ \t]+$/.test(raw)) {
+      if (commandPosition && raw === "case") caseDepths.push(depth);
+      if (commandPosition && raw === "esac") caseDepths.pop();
       if (commandPosition && raw === endings.at(-1)) {
         endings.pop();
         if (!endings.length) return match.index;
-      } else if (commandPosition && compoundEnd.has(raw)) {
+      } else if (endings.length && commandPosition && compoundEnd.has(raw)) {
         endings.push(compoundEnd.get(raw));
       }
       commandPosition = SEP_RE.test(raw) || (commandPosition && SHELL_PREFIX.test(raw));
@@ -433,6 +439,8 @@ function commandSubstitutionEnd(text, start, opener) {
       depth++;
       if (!arithmeticDepth && text[tokens.lastIndex] === "(") arithmeticDepth = depth;
     } else if (raw === ")") {
+      // A case pattern can end with an unmatched ) at the case command's depth.
+      if (depth === caseDepths.at(-1)) continue;
       if (depth === arithmeticDepth) arithmeticDepth = 0;
       if (--depth === 0) return match.index;
     }
