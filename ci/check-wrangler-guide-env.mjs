@@ -107,6 +107,13 @@ function commandStart(tokens, start = 0) {
       continue;
     }
 
+    if (token.value === "builtin") {
+      index++;
+      if (tokens[index]?.value === "--") index++;
+      if (![".", "source", "eval", "command", "exec", "builtin"].includes(tokens[index]?.value))
+        return { index: -1 };
+      continue;
+    }
     const wrapper = token.value.split("/").at(-1);
     if (!WRAPPER_OPTIONS.has(wrapper)) return { index };
     const options = WRAPPER_OPTIONS.get(wrapper).split(" ");
@@ -114,11 +121,12 @@ function commandStart(tokens, start = 0) {
     while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
       if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return { index: -1 };
-      if (wrapper === "env" && /^(?:-S|--split-string(?:=|$))/.test(option)) {
-        const separate = option === "-S" || option === "--split-string";
+      const split = wrapper === "env" && /^(?:-[iv]*S|--split-string(?:=|$))/.exec(option);
+      if (split) {
+        const separate = option === "--split-string" || /^-[iv]*S$/.test(option);
         const text = separate
           ? tokens[index + 1]?.scriptValue
-          : tokens[index].scriptValue.replace(/^(?:-S|--split-string=)/, "");
+          : tokens[index].scriptValue.slice(split[0].length);
         const words = splitEnvString(text);
         if (!words) return { index: -1 };
         tokens.splice(index, separate ? 2 : 1, ...words);
@@ -349,6 +357,7 @@ function commandSubstitutionEnd(text, start, opener) {
   const pending = [];
   let delimiterDoc = null;
   let depth = 1;
+  let arithmeticDepth = text[start] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
     let raw = match[0];
     if (raw === "\n") {
@@ -357,7 +366,7 @@ function commandSubstitutionEnd(text, start, opener) {
       delimiterDoc = null;
       continue;
     }
-    if (/^\d*<<-?$/.test(raw)) {
+    if (!arithmeticDepth && /^\d*<<-?$/.test(raw)) {
       delimiterDoc = { delimiter: "", stripTabs: raw.endsWith("-"), expand: true };
       pending.push(delimiterDoc);
       continue;
@@ -389,8 +398,13 @@ function commandSubstitutionEnd(text, start, opener) {
           : commandSubstitutionEnd(text, tokens.lastIndex, raw);
       if (end === -1) return -1;
       tokens.lastIndex = end + 1;
-    } else if (raw === "$(" || raw === "(") depth++;
-    else if (raw === ")" && --depth === 0) return match.index;
+    } else if (raw === "$(" || raw === "(") {
+      depth++;
+      if (!arithmeticDepth && text[tokens.lastIndex] === "(") arithmeticDepth = depth;
+    } else if (raw === ")") {
+      if (depth === arithmeticDepth) arithmeticDepth = 0;
+      if (--depth === 0) return match.index;
+    }
   }
   return -1;
 }
@@ -408,7 +422,12 @@ function expandCommandSubstitutions(text, line, input) {
     const end = commandSubstitutionEnd(text, start, opener);
     if (end === -1) break;
     segments.push(
-      ...tokenizeSegments(text.slice(start, end), line + nl(text.slice(0, start)), input),
+      ...tokenizeSegments(
+        text.slice(start, end),
+        line + nl(text.slice(0, start)),
+        input,
+        opener === "$(" && text[start] === "(",
+      ),
     );
     remainder += text.slice(from, match.index) + SHELL_EXPANSION;
     from = end + 1;
@@ -473,10 +492,11 @@ function unquoteWord(raw) {
       : raw.replace(/\\(.)/g, "$1");
 }
 
-function tokenizeSegments(text, startLine, inheritedInput = null) {
+function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = false) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
+  let arithmeticDepth = 0;
   let toks = [],
     line = startLine,
     cmdLine = startLine,
@@ -587,9 +607,20 @@ function tokenizeSegments(text, startLine, inheritedInput = null) {
         re.lastIndex = end + 1;
         raw = text.slice(m.index, re.lastIndex);
         substituted = !hereDocOperator && !delimiterDoc;
-        if (substituted) segs.push(...tokenizeSegments(text.slice(start, end), line, input));
+        if (substituted)
+          segs.push(
+            ...tokenizeSegments(text.slice(start, end), line, input, raw.startsWith("$((")),
+          );
       }
     }
+    // Shifts inside ((...)) and $((...)) do not introduce heredocs.
+    if (
+      raw === "(" &&
+      (arithmeticDepth || text[re.lastIndex] === "(" || (arithmetic && m.index === 0))
+    )
+      arithmeticDepth++;
+    if (raw === ")" && arithmeticDepth) arithmeticDepth--;
+    if (arithmeticDepth && REDIR_RE.test(raw)) continue;
     if (raw === "\n" || SEP_RE.test(raw)) {
       flush(raw);
       if (raw === "\n") {
