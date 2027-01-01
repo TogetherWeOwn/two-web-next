@@ -310,11 +310,13 @@ export async function loadCatalogDeals(
   store?: DealStoreSlug,
   freeOnly = false,
   maxUsdCents?: number,
+  lowOnly = false,
 ) {
   if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
     throw new TypeError("A USD price ceiling requires an all-store deals query");
   }
-  const deals = freeOnly ? sql`d.price_minor = 0` : saleOffer;
+  const price = freeOnly ? sql`d.price_minor = 0` : saleOffer;
+  const deals = lowOnly ? sql`${price} AND d.is_historical_low` : price;
   const query = slug
     ? offerQuery(sql`g.slug = ${slug}`)
     : store

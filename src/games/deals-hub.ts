@@ -21,7 +21,8 @@ export async function readDealsHub(
   let quoteChanges: Expiring[] = [];
   const deals = await observeDealsRead(
     request,
-    async () => loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly, maxUsdCents),
+    async () =>
+      loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly, maxUsdCents, lowOnly),
     (local) => {
       // The budget applies to locally verified prices. A later refresh could change the price.
       const withGda = maxUsdCents === undefined && (!request || request.method === "GET");
@@ -35,6 +36,7 @@ export async function readDealsHub(
   );
   const now = Date.now();
   return {
+    // A newer quote can change the price and clear the recorded-low claim.
     deals: deals.filter(
       (deal) =>
         Date.parse(deal.validUntil) > now &&
