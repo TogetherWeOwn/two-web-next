@@ -126,72 +126,130 @@ const NPM_VALUED_OPTIONS = new Set(
     .join(" ")
     .split(" "),
 );
-const NPM_SHORTHAND_SWITCHES = new Set(
-  "d dd ddd quiet q s silent verbose desc help local n no porcelain readonly iwr ws a f g l p S B D E O P ? H h v y".split(
-    " ",
-  ),
+const NPM_NULLABLE_BOOL_OPTIONS = new Set(
+  "expect-results optional production workspaces yes".split(" "),
 );
-const NPM_SHORTHAND_VALUED = new Set("enjoy-by reg c L m C w".split(" "));
-const NPM_PRESET_SHORTHANDS = new Set("d dd ddd quiet q s silent verbose".split(" "));
+const NPM_SHORTHANDS = {
+  "enjoy-by": ["--before"],
+  d: ["--loglevel", "info"],
+  dd: ["--loglevel", "verbose"],
+  ddd: ["--loglevel", "silly"],
+  quiet: ["--loglevel", "warn"],
+  q: ["--loglevel", "warn"],
+  s: ["--loglevel", "silent"],
+  silent: ["--loglevel", "silent"],
+  verbose: ["--loglevel", "verbose"],
+  desc: ["--description"],
+  help: ["--usage"],
+  local: ["--no-global"],
+  n: ["--no-yes"],
+  no: ["--no-yes"],
+  porcelain: ["--parseable"],
+  readonly: ["--read-only"],
+  reg: ["--registry"],
+  iwr: ["--include-workspace-root"],
+  ws: ["--workspaces"],
+  a: ["--all"],
+  c: ["--call"],
+  f: ["--force"],
+  g: ["--global"],
+  L: ["--location"],
+  l: ["--long"],
+  m: ["--message"],
+  p: ["--parseable"],
+  C: ["--prefix"],
+  S: ["--save"],
+  B: ["--save-bundle"],
+  D: ["--save-dev"],
+  E: ["--save-exact"],
+  O: ["--save-optional"],
+  P: ["--save-prod"],
+  "?": ["--usage"],
+  H: ["--usage"],
+  h: ["--usage"],
+  v: ["--version"],
+  w: ["--workspace"],
+  y: ["--yes"],
+};
 const NPM_ALL_OPTIONS = [...NPM_BOOL_OPTIONS, ...NPM_VALUED_OPTIONS];
-const NPM_ALL_SHORTHANDS = [...NPM_SHORTHAND_SWITCHES, ...NPM_SHORTHAND_VALUED];
+const NPM_ALL_SHORTHANDS = Object.keys(NPM_SHORTHANDS);
 const NPM_SINGLE_SHORTHANDS = new Set(NPM_ALL_SHORTHANDS.filter((key) => key.length === 1));
-// npx keeps the following word with an option unless it is a switch or an inline value.
-// Unlike npm, npx does not resolve abbreviations and treats -p and -n as valued options.
-const NPM_SWITCHES = new Set([
+const NPX_REMOVED_SWITCHES = new Set(["always-spawn", "ignore-existing", "shell-auto-fallback"]);
+const NPX_REMOVED_OPTS = new Set(["npm", "node-arg", "n"]);
+const NPX_SWITCHES = new Set([
+  ...NPX_REMOVED_SWITCHES,
   ...NPM_BOOL_OPTIONS,
-  ...[...NPM_SHORTHAND_SWITCHES].filter((key) => key !== "p" && key !== "n"),
   "browser",
-  "always-spawn",
-  "shell-auto-fallback",
+  "no-install",
+  "quiet",
+  "q",
+  "version",
+  "v",
+  "help",
+  "h",
 ]);
+const NPX_OPTS = new Set([
+  ...NPX_REMOVED_OPTS,
+  "package",
+  "p",
+  "cache",
+  "userconfig",
+  "call",
+  "c",
+  "shell",
+]);
+
+function npmShorthandInfo(key) {
+  const expanded = NPM_SHORTHANDS[key];
+  const target = expanded[0].replace(/^--(?:no-)?/, "");
+  const preset = expanded.length > 1;
+  const isSwitch = preset || NPM_BOOL_OPTIONS.has(target);
+  return {
+    key: target,
+    isSwitch,
+    isCall: !preset && target === "call",
+    acceptsBoolValue: isSwitch && !preset,
+    acceptsNull: !preset && NPM_NULLABLE_BOOL_OPTIONS.has(target),
+  };
+}
 
 // Mirror npm's nopt resolution: exact keys, shorthands, single-letter clusters, then unique abbreviations.
 function npmOption(rawKey) {
   if (NPM_BOOL_OPTIONS.has(rawKey)) {
-    return { key: rawKey, isSwitch: true, acceptsBoolValue: true };
+    return {
+      key: rawKey,
+      isSwitch: true,
+      acceptsBoolValue: true,
+      acceptsNull: NPM_NULLABLE_BOOL_OPTIONS.has(rawKey),
+    };
   }
   if (NPM_VALUED_OPTIONS.has(rawKey)) {
     return { key: rawKey, isSwitch: false, isCall: rawKey === "call" };
   }
-  if (NPM_SHORTHAND_SWITCHES.has(rawKey)) {
-    return {
-      key: rawKey,
-      isSwitch: true,
-      acceptsBoolValue: !NPM_PRESET_SHORTHANDS.has(rawKey),
-    };
-  }
-  if (NPM_SHORTHAND_VALUED.has(rawKey)) {
-    return { key: rawKey, isSwitch: false, isCall: rawKey === "c" };
-  }
+  if (Object.hasOwn(NPM_SHORTHANDS, rawKey)) return npmShorthandInfo(rawKey);
   if (rawKey.length >= 2 && [...rawKey].every((ch) => NPM_SINGLE_SHORTHANDS.has(ch))) {
     const last = rawKey.at(-1);
-    const prefixSwitches = [...rawKey.slice(0, -1)].every((ch) => NPM_SHORTHAND_SWITCHES.has(ch));
-    if (last === "c" && prefixSwitches) return { key: "call", isSwitch: false, isCall: true };
-    if (NPM_SHORTHAND_VALUED.has(last)) return { key: last, isSwitch: false };
-    return {
-      key: last,
-      isSwitch: true,
-      acceptsBoolValue: !NPM_PRESET_SHORTHANDS.has(last),
-    };
+    const prefixAllowsCall = [...rawKey.slice(0, -1)].every(
+      (ch) => ch === "c" || ch === "m" || npmShorthandInfo(ch).isSwitch,
+    );
+    const lastInfo = npmShorthandInfo(last);
+    if (lastInfo.isCall && !prefixAllowsCall) return { key: lastInfo.key, isSwitch: false };
+    return lastInfo;
   }
   const optionMatches = NPM_ALL_OPTIONS.filter((key) => key.startsWith(rawKey));
   if (optionMatches.length === 1) {
     const key = optionMatches[0];
     const isSwitch = NPM_BOOL_OPTIONS.has(key);
-    return { key, isSwitch, isCall: key === "call", acceptsBoolValue: isSwitch };
-  }
-  const shortMatches = NPM_ALL_SHORTHANDS.filter((key) => key.startsWith(rawKey));
-  if (shortMatches.length === 1) {
-    const key = shortMatches[0];
-    const isSwitch = NPM_SHORTHAND_SWITCHES.has(key);
     return {
       key,
       isSwitch,
-      isCall: key === "c",
-      acceptsBoolValue: isSwitch && !NPM_PRESET_SHORTHANDS.has(key),
+      isCall: key === "call",
+      acceptsBoolValue: isSwitch,
+      acceptsNull: isSwitch && NPM_NULLABLE_BOOL_OPTIONS.has(key),
     };
   }
+  const shortMatches = NPM_ALL_SHORTHANDS.filter((key) => key.startsWith(rawKey));
+  if (shortMatches.length === 1) return npmShorthandInfo(shortMatches[0]);
   if (/^no-/i.test(rawKey)) {
     const stripped = rawKey.replace(/^(?:no-)+/i, "");
     const strippedMatches = NPM_ALL_OPTIONS.filter((key) => key.startsWith(stripped));
@@ -201,10 +259,86 @@ function npmOption(rawKey) {
         : strippedMatches.length === 1
           ? strippedMatches[0]
           : stripped;
-    return { key, isSwitch: true, acceptsBoolValue: true };
+    return {
+      key,
+      isSwitch: true,
+      acceptsBoolValue: true,
+      acceptsNull: NPM_NULLABLE_BOOL_OPTIONS.has(key),
+    };
   }
   // nopt treats unknown and ambiguous options without "=" as Boolean switches.
-  return { key: rawKey, isSwitch: true, acceptsBoolValue: true };
+  return { key: rawKey, isSwitch: true, acceptsBoolValue: true, acceptsNull: false };
+}
+
+// Mirror npx-cli.js: rewrite removed/aliased flags, insert "--" before the first
+// positional argument, then hand the rewritten vector to npm exec's nopt parser.
+function rewriteNpxArgs(tokens, start) {
+  const args = tokens.slice(start + 1).map((token, offset) => ({
+    value: token.value,
+    scriptValue: token.scriptValue,
+    origIndex: start + 1 + offset,
+  }));
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.value === "--") break;
+    if (!arg.value.startsWith("-")) {
+      args.splice(i, 0, { value: "--", scriptValue: "--", origIndex: -1 });
+      break;
+    }
+    const eq = arg.value.indexOf("=");
+    const key = (eq >= 0 ? arg.value.slice(0, eq) : arg.value).replace(/^-+/, "");
+    const suffix = eq >= 0 ? arg.value.slice(eq) : "";
+    const scriptSuffix = eq >= 0 ? arg.scriptValue.slice(arg.scriptValue.indexOf("=")) : "";
+    if (key === "p") {
+      args[i] = {
+        value: `--package${suffix}`,
+        scriptValue: `--package${scriptSuffix}`,
+        origIndex: arg.origIndex,
+      };
+    } else if (key === "shell") {
+      args[i] = {
+        value: `--script-shell${suffix}`,
+        scriptValue: `--script-shell${scriptSuffix}`,
+        origIndex: arg.origIndex,
+      };
+    } else if (key === "no-install") {
+      args[i] = { value: "--yes=false", scriptValue: "--yes=false", origIndex: arg.origIndex };
+    } else if (
+      Object.hasOwn(NPM_SHORTHANDS, key) &&
+      !NPX_REMOVED_SWITCHES.has(key) &&
+      !NPX_REMOVED_OPTS.has(key)
+    ) {
+      const expanded = NPM_SHORTHANDS[key].map((value) => ({
+        value,
+        scriptValue: value,
+        origIndex: arg.origIndex,
+      }));
+      if (eq >= 0) {
+        expanded.push({
+          value: suffix.slice(1),
+          scriptValue: scriptSuffix.slice(1),
+          origIndex: arg.origIndex,
+        });
+      }
+      args.splice(i, 1, ...expanded);
+      i--;
+      continue;
+    }
+    const isRemoved = NPX_REMOVED_SWITCHES.has(key) || NPX_REMOVED_OPTS.has(key);
+    if (isRemoved) {
+      args.splice(i, 1);
+      i--;
+    }
+    if (
+      eq < 0 &&
+      !NPX_SWITCHES.has(key) &&
+      (NPX_OPTS.has(key) || (args[i + 1] && !args[i + 1].value.startsWith("-")))
+    ) {
+      if (isRemoved) args.splice(i + 1, 1);
+      else i++;
+    }
+  }
+  return args;
 }
 const TOK_RE =
   /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
@@ -400,68 +534,65 @@ function packageInvocation(tokens, start) {
     return { index };
   }
   if (runner !== "npm" && runner !== "npx") return undefined;
-  // npm accepts the same configuration options before and after exec. Defer
-  // interpreting --call until we know this is an executable invocation.
+  // npm accepts the same configuration options before and after exec. npx rewrites
+  // its front-end flags and inserts "--" before delegating to npm exec's nopt parser.
+  const args =
+    runner === "npx"
+      ? rewriteNpxArgs(tokens, start)
+      : tokens.slice(start + 1).map((token, offset) => ({
+          value: token.value,
+          scriptValue: token.scriptValue,
+          origIndex: start + 1 + offset,
+        }));
   let needsExec = runner === "npm";
   let pendingCall;
-  while (tokens[index]) {
-    const option = tokens[index];
+  let firstPositional;
+  let i = 0;
+  while (args[i]) {
+    const option = args[i];
     if (!option.value.startsWith("-")) {
-      if (!needsExec) break;
-      if (option.value !== "exec" && option.value !== "x") return undefined;
-      needsExec = false;
-      index++;
+      if (needsExec) {
+        if (option.value !== "exec" && option.value !== "x") return undefined;
+        needsExec = false;
+      } else {
+        firstPositional ??= option.origIndex;
+      }
+      i++;
       continue;
     }
     if (option.value === "--") {
-      index++;
+      i++;
       if (needsExec) {
-        if (!["exec", "x"].includes(tokens[index]?.value)) return undefined;
+        if (!["exec", "x"].includes(args[i]?.value)) return undefined;
         needsExec = false;
-        index++;
+        i++;
       }
       break;
     }
-    if (runner === "npm") {
-      const eq = option.value.indexOf("=");
-      const rawKey = (eq >= 0 ? option.value.slice(0, eq) : option.value).replace(/^-+/, "");
-      const resolved = npmOption(rawKey);
-      if (resolved.isCall) {
-        const script =
-          eq >= 0
-            ? option.scriptValue.slice(option.scriptValue.indexOf("=") + 1)
-            : (tokens[index + 1]?.scriptValue ?? "");
-        pendingCall = { index, script };
-        index += eq >= 0 ? 1 : 2;
-        continue;
-      }
-      const next = tokens[index + 1]?.value;
-      const hasValue = next !== undefined && !next.startsWith("-") && eq < 0;
-      const hasBooleanValue =
-        resolved.acceptsBoolValue &&
-        (next === "true" || next === "false" || (resolved.key === "color" && next === "always"));
-      index += hasValue && (!resolved.isSwitch || hasBooleanValue) ? 2 : 1;
+    const eq = option.value.indexOf("=");
+    const rawKey = (eq >= 0 ? option.value.slice(0, eq) : option.value).replace(/^-+/, "");
+    const resolved = npmOption(rawKey);
+    if (resolved.isCall) {
+      const script =
+        eq >= 0
+          ? option.scriptValue.slice(option.scriptValue.indexOf("=") + 1)
+          : (args[i + 1]?.scriptValue ?? "");
+      pendingCall = { index: option.origIndex, script };
+      i += eq >= 0 ? 1 : 2;
       continue;
     }
-    const call = /^(?:-c|--call)(=|$)/.exec(option.value);
-    if (call) {
-      const script = call[1]
-        ? option.scriptValue.slice(call[0].length)
-        : (tokens[index + 1]?.scriptValue ?? "");
-      pendingCall = { index, script };
-      index += call[1] ? 1 : 2;
-      continue;
-    }
-    const key = option.value.replace(/^--?/, "");
-    const next = tokens[index + 1]?.value;
-    const combinedSwitches =
-      /^-[a-zA-Z?]{2,}$/.test(option.value) && [...key].every((ch) => NPM_SWITCHES.has(ch));
-    const isSwitch = key.startsWith("no-") || NPM_SWITCHES.has(key) || combinedSwitches;
-    const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
-    index += hasValue && !isSwitch ? 2 : 1;
+    const next = args[i + 1]?.value;
+    const hasValue = next !== undefined && !next.startsWith("-") && eq < 0;
+    const hasBooleanValue =
+      resolved.acceptsBoolValue &&
+      (next === "true" ||
+        next === "false" ||
+        (resolved.acceptsNull && next === "null") ||
+        (resolved.key === "color" && next === "always"));
+    i += hasValue && (!resolved.isSwitch || hasBooleanValue) ? 2 : 1;
   }
   if (needsExec) return undefined;
-  return pendingCall ?? { index };
+  return pendingCall ?? { index: firstPositional ?? args[i]?.origIndex ?? tokens.length };
 }
 
 function resolveInvocation(tokens, start = 0) {
