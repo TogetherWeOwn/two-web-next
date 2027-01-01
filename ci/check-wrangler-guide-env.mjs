@@ -344,6 +344,20 @@ function skipHereDoc(text, re, { delimiter, stripTabs, expand }) {
   return bodyEnd;
 }
 
+const compoundEnd = new Map([
+  ["if", "fi"],
+  ["while", "done"],
+  ["until", "done"],
+  ["for", "done"],
+]);
+
+function groupPrefix(tokens) {
+  return tokens.every(
+    ({ raw }, i) =>
+      SHELL_PREFIX.test(raw) || raw === "time" || (raw === "-p" && tokens[i - 1]?.raw === "time"),
+  );
+}
+
 function commandSubstitutionEnd(text, start, opener) {
   if (opener === "`") {
     const tokens = /\\[\s\S]|`/g;
@@ -356,12 +370,15 @@ function commandSubstitutionEnd(text, start, opener) {
   tokens.lastIndex = start;
   const pending = [];
   let delimiterDoc = null;
+  const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
+  let commandPosition = true;
   let braces = opener === "{" ? 1 : 0;
   let depth = 1;
   let arithmeticDepth = text[start] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
     let raw = match[0];
     if (raw === "\n") {
+      commandPosition = true;
       for (const doc of pending) skipHereDoc(text, tokens, doc);
       pending.length = 0;
       delimiterDoc = null;
@@ -388,6 +405,15 @@ function commandSubstitutionEnd(text, start, opener) {
         delimiterDoc.expand &&= !/['"\\]/.test(raw);
         continue;
       }
+    }
+    if (endings.length && !/^[ \t]+$/.test(raw)) {
+      if (commandPosition && raw === endings.at(-1)) {
+        endings.pop();
+        if (!endings.length) return match.index;
+      } else if (commandPosition && compoundEnd.has(raw)) {
+        endings.push(compoundEnd.get(raw));
+      }
+      commandPosition = SEP_RE.test(raw) || (commandPosition && SHELL_PREFIX.test(raw));
     }
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
       const newline = text.indexOf("\n", tokens.lastIndex);
@@ -497,7 +523,13 @@ function unquoteWord(raw) {
       : raw.replace(/\\(.)/g, "$1");
 }
 
-function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = false) {
+function tokenizeSegments(
+  text,
+  startLine,
+  inheritedInput = null,
+  arithmetic = false,
+  parentGroup = null,
+) {
   const segs = [],
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
@@ -535,6 +567,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
   const flush = (separator) => {
     finishRedirection();
     const { index, script } = group ? { index: -1, script: group.text } : resolveInvocation(toks);
+    const currentGroup = group;
     group = null;
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
@@ -555,7 +588,7 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
         if (stdin.text) segs.push(...tokenizeSegments(stdin.text, stdin.firstLine ?? cmdLine));
       } else if (input.text) {
         // A literal shell script may launch a child shell that reads the same stdin.
-        segs.push(...tokenizeSegments(input.text, cmdLine, stdin));
+        segs.push(...tokenizeSegments(input.text, cmdLine, stdin, false, currentGroup));
       }
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
@@ -566,17 +599,21 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
     } else {
       // A foreground cat drains the shared input before the next sequential command.
       if (
-        copiesInput &&
+        (currentGroup?.drained || (copiesInput && (index === 0 || toks[0]?.value === "command"))) &&
+        stdin &&
         stdin === inheritedInput &&
-        index === 0 &&
+        !parentGroup?.conditional &&
         previousSeparator !== "&&" &&
         previousSeparator !== "||" &&
         separator !== "&"
-      )
+      ) {
+        if (parentGroup) parentGroup.drained = true;
         inheritedInput = null;
+      }
       stdin = inheritedInput;
     }
-    previousSeparator = separator;
+    // Blank lines and comments do not terminate a conditional command list.
+    if (separator !== "\n" || toks.length || currentGroup) previousSeparator = separator;
     expansionInput = stdin;
     toks = [];
     hereDocOperator = delimiterDoc = null;
@@ -637,15 +674,15 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
       !arithmetic &&
       !group &&
       ((raw === "(" && text[re.lastIndex] !== "(") ||
-        (raw === "{" && /\s/.test(text[re.lastIndex]))) &&
-      toks.every((token) => SHELL_PREFIX.test(token.raw))
+        ((raw === "{" || compoundEnd.has(raw)) && /\s/.test(text[re.lastIndex]))) &&
+      groupPrefix(toks)
     ) {
       const end = commandSubstitutionEnd(text, re.lastIndex, raw);
       if (end !== -1) {
-        group = { text: text.slice(re.lastIndex, end) };
+        group = { text: text.slice(re.lastIndex, end), conditional: compoundEnd.has(raw) };
         cmdLine = line;
         line += nl(group.text);
-        re.lastIndex = end + 1;
+        re.lastIndex = end + (compoundEnd.get(raw)?.length ?? 1);
         continue;
       }
     }
