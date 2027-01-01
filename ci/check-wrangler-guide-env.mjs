@@ -196,6 +196,25 @@ function commandStart(tokens, start = 0) {
   return { index: -1 };
 }
 
+function pnpmShellMode(options) {
+  // pnpm strips config. in insertion order, then camel-cases the remaining keys.
+  // Overwriting an existing key in either pass preserves its original position.
+  const normalized = new Map();
+  for (const [key, value] of options) normalized.set(key.replace(/^config\./, ""), value);
+  let enabled = false;
+  for (const [key, value] of normalized) {
+    const words = key
+      .trim()
+      .replace(/([a-z])([A-Z])/g, "$1-$2")
+      .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
+      .toLowerCase()
+      .split(/[_. -]+/)
+      .filter(Boolean);
+    if (words.join("-") === "shell-mode") enabled = value;
+  }
+  return enabled;
+}
+
 function packageInvocation(tokens, start) {
   const runner = tokens[start]?.value
     .split("/")
@@ -203,7 +222,7 @@ function packageInvocation(tokens, start) {
     .replace(/@[\w.^~+-]+$/, "");
   let index = start + 1;
   if (runner === "pnpm" || runner === "yarn") {
-    let shellMode = false;
+    const shellOptions = new Map();
     let terminated = false;
     const consumeOptions = (valueOptions) => {
       if (terminated) return;
@@ -226,7 +245,7 @@ function packageInvocation(tokens, start) {
         // pnpm's nopt expands a cluster only if every letter is a shorthand.
         // Only the last flag can consume an explicit operand.
         const cluster = PNPM_CLUSTER.test(name);
-        if (cluster && name.slice(1, -1).includes("c")) shellMode = true;
+        if (cluster && name.slice(1, -1).includes("c")) shellOptions.set("shell-mode", true);
         if (cluster && /[CF]$/.test(name)) {
           if (inline === undefined) index++;
           continue;
@@ -239,12 +258,14 @@ function packageInvocation(tokens, start) {
         // pnpm strips config. after abbreviation resolution, then camel-cases the key.
         const [, negated, key] = /^-+(?:no-no-)*(no-)?(.*)$/is.exec(name);
         if (cluster) {
-          if (name.endsWith("c")) shellMode = enabled;
-        } else if (
-          (key.startsWith("sh") && "shell-mode".startsWith(key)) ||
-          /^config\.shell(?:Mode|[-_.]mode)$/.test(key)
-        ) {
-          shellMode = negated ? !enabled : enabled;
+          if (name.endsWith("c")) shellOptions.set("shell-mode", enabled);
+        } else if (key.startsWith("sh") && "shell-mode".startsWith(key)) {
+          shellOptions.set("shell-mode", negated ? !enabled : enabled);
+        } else if (key.startsWith("config.")) {
+          // nopt collects repeated untyped keys into an array, which is truthy.
+          const value = inline?.trim() ?? (separate ? next : "true");
+          const active = negated ? !enabled : !["", "false", "null"].includes(value);
+          shellOptions.set(key, shellOptions.has(key) || active);
         }
       }
       if (runner === "pnpm" && tokens[index]?.value === "--") {
@@ -264,7 +285,8 @@ function packageInvocation(tokens, start) {
     // Retry with dlx's option table only if it actually leads to dlx.
     if (runner === "pnpm" && !["exec", "dlx", "wrangler"].includes(tokens[index]?.value)) {
       index = start + 1;
-      shellMode = terminated = false;
+      shellOptions.clear();
+      terminated = false;
       consumeGlobalOptions(PNPM_DLX_VALUE_OPTIONS);
       if (tokens[index]?.value !== "dlx") return undefined;
     }
@@ -278,7 +300,7 @@ function packageInvocation(tokens, start) {
     }
     // pnpm exec strips its own separator even after global option parsing ended.
     if ((subcommand === "exec" || !terminated) && tokens[index]?.value === "--") index++;
-    if (shellMode)
+    if (shellOptions.size && pnpmShellMode(shellOptions))
       return {
         index,
         script: tokens
