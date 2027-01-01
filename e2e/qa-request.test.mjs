@@ -601,97 +601,83 @@ for top in sys.argv[1:]:
   }
 });
 
-test("the workflow sweep covers both identity files and withholds token contamination", () => {
-  const workflow = readFileSync(
-    new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
-  );
-  const roots = workflow.match(/run: python3 ci\/scrub-qa-token\.py ([^\n]+)/)?.[1].split(" ");
-  assert.deepEqual(roots, ["test-results", "playwright-report", "staging-identity"]);
-  for (const phase of ["before", "after"]) {
-    const root = mkdtempSync(join(tmpdir(), "scrub-staging-identity-"));
-    try {
-      for (const name of roots) mkdirSync(join(root, name));
-      const paths = ["before", "after"].map((name) =>
-        join(root, "staging-identity", `critical.${name}.json`),
+// Journey receipts are local files. Exercise the scrubber directly, without
+// depending on the retired staging workflow or publishing any artifacts.
+const sweepFixtures = [
+  "test-results/staging-journeys.json",
+  "test-results/staging-journey-ledger.json",
+  "test-results/staging-journey-ledger.md",
+  "playwright-report/failure.txt",
+  "staging-identity/critical.before.json",
+  "staging-identity/critical.after.json",
+];
+
+for (const contaminated of sweepFixtures) {
+  test(`local sweep removes only the contaminated ${contaminated} and passes on retry`, (t) => {
+    const root = mkdtempSync(join(tmpdir(), "scrub-journey-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const roots = ["test-results", "playwright-report", "staging-identity"].map((name) =>
+      join(root, name),
+    );
+    for (const dir of roots) mkdirSync(dir);
+    const clean = `${JSON.stringify({ sha: "a".repeat(40), deployedAt: "2026-11-01T10:00:00.000Z" })}\n`;
+    for (const file of sweepFixtures) {
+      writeFileSync(
+        join(root, file),
+        file === contaminated ? JSON.stringify({ token: CANARY }) : clean,
       );
-      const clean = `${JSON.stringify({ sha: "a".repeat(40), deployedAt: "2026-11-01T10:00:00.000Z" })}\n`;
-      for (const path of paths) writeFileSync(path, clean);
-      const contaminated = join(root, "staging-identity", `critical.${phase}.json`);
-      writeFileSync(contaminated, JSON.stringify({ token: CANARY }));
-      const { run, output } = sweepWithOutput(CANARY, ...roots.map((name) => join(root, name)));
-      assert.equal(run.status, 1, run.stderr);
-      assert.equal(output, "swept=true\n");
-      assert.ok(!existsSync(contaminated), "contaminated identity must not reach an upload");
-      assert.equal(
-        readFileSync(
-          paths.find((path) => path !== contaminated),
-          "utf8",
-        ),
-        clean,
-      );
-      assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
     }
-  }
+
+    for (const expected of [1, 0]) {
+      const { run, output } = sweepWithOutput(CANARY, ...roots);
+      assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
+      assert.equal(run.status, expected, run.stderr);
+      assert.equal(output, "swept=true\n");
+      for (const file of sweepFixtures) {
+        const path = join(root, file);
+        if (file === contaminated) assert.ok(!existsSync(path), file);
+        else assert.equal(readFileSync(path, "utf8"), clean, file);
+      }
+    }
+  });
+}
+
+test("local sweep redacts a contaminated artifact path", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "scrub-path-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, `report-${CANARY}.txt`);
+  writeFileSync(path, CANARY);
+  const { run, output } = sweepWithOutput(CANARY, root);
+  assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /removed <redacted> \(file\)/);
+  assert.equal(output, "swept=true\n");
+  assert.ok(!existsSync(path));
 });
 
-test("the sweep runs on failure, before the upload, with the token in its own env", () => {
-  const workflow = readFileSync(
-    new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
+test("local sweep redacts the archive member name in its diagnostic", () => {
+  // The outer file scan sees names in ZIP headers. Exercise the member scan
+  // directly so the whole-file match cannot mask a diagnostic regression.
+  const run = spawnSync(
+    "python3",
+    [
+      "-c",
+      `
+import io, os, runpy, sys, zipfile
+token = os.environ["QA_AUTH_TOKEN"]
+data = io.BytesIO()
+with zipfile.ZipFile(data, "w") as archive:
+    archive.writestr("traces/" + token + ".txt", token)
+print(runpy.run_path(sys.argv[1])["zip_hit"](data.getvalue(), token.encode(), 0))
+`,
+      SCRUB,
+    ],
+    {
+      env: { PATH: process.env.PATH, QA_AUTH_TOKEN: CANARY },
+      encoding: "utf8",
+    },
   );
-  const steps = workflow.split(/\n {6}- /).slice(1);
-  const scrub = steps.findIndex((step) => step.includes("ci/scrub-qa-token.py"));
-  const uploads = steps.filter((step) => step.includes("actions/upload-artifact"));
-  const gated = uploads.filter((step) => step.includes("steps.scrub.outputs.swept"));
-  assert.equal(gated.length, 2, "both ledger uploads must wait on the sweep");
-  assert.ok(scrub >= 0, "sweep step exists");
-  for (const uploadStep of gated) {
-    assert.ok(steps.indexOf(uploadStep) > scrub, "sweep must precede the upload it gates");
-  }
-  assert.match(steps[scrub], /\n\s+id: scrub\n/);
-  assert.match(steps[scrub], /\n\s+if: failure\(\)\n/);
-  assert.match(
-    steps[scrub],
-    /python3 ci\/scrub-qa-token\.py test-results playwright-report staging-identity\n/,
-  );
-  assert.match(steps[scrub], /env:\n\s+QA_AUTH_TOKEN: \$\{\{ secrets\.QA_AUTH_TOKEN \}\}/);
-  const failure = gated.find((step) => step.startsWith("name: Failure traces and report"));
-  assert.ok(failure, "failure upload exists");
-  assert.match(failure, /\n\s+if: failure\(\) && steps\.scrub\.outputs\.swept == 'true'\n/);
-  const ledger = gated.find((step) => step.startsWith("name: Journey ledger artifact"));
-  assert.ok(ledger, "ledger upload exists");
-  assert.match(
-    ledger,
-    /\n\s+if: \$\{\{ !cancelled\(\) && \(steps\.scrub\.outcome == 'skipped' \|\| steps\.scrub\.outputs\.swept == 'true'\) \}\}\n/,
-  );
-  assert.match(steps[scrub], /test-results playwright-report staging-identity/);
-  for (const uploadStep of gated) {
-    assert.match(uploadStep, /staging-journey-ledger\.json/);
-    assert.match(uploadStep, /staging-journey-ledger\.md/);
-    assert.doesNotMatch(uploadStep, /staging-journeys\.json|playwright-report\/|trace\.zip|\.html/);
-    const pathBlock = uploadStep.match(/\n {10}path: \|\n([\s\S]*?)(?=\n {0,10}\S|$)/)?.[1];
-    assert.ok(pathBlock, "upload must use an explicit path list");
-    assert.deepEqual(
-      pathBlock
-        .split("\n")
-        .map((path) => path.trim())
-        .filter(Boolean),
-      [
-        "test-results/staging-journey-ledger.json",
-        "test-results/staging-journey-ledger.md",
-        "staging-identity/critical.before.json",
-        "staging-identity/critical.after.json",
-      ],
-      "both uploads must exclude every raw directory, extra file and glob",
-    );
-  }
-  const passive = uploads.filter((step) => !step.includes("steps.scrub.outputs.swept"));
-  assert.equal(passive.length, 1, "only the passive ledger upload stands outside the sweep");
-  assert.match(passive[0], /^name: Staging passive ledger artifact\n/);
-  assert.match(passive[0], /\n {10}path: passive\/\n/);
-  assert.match(passive[0], /\n {10}if-no-files-found: warn\n/);
-  assert.doesNotMatch(passive[0], /secrets\./);
+  assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout.trim(), "<redacted>");
 });
