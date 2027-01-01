@@ -1,22 +1,6 @@
 import { protectKitWorkerResponse } from "../../src/kit-worker-response";
-import { inject } from "vitest";
-import type {} from "./site-pages-context";
 import type { Env } from "../../src/env";
 import { worker } from "./cloudflare-workers";
-
-interface KitServer {
-  init(options: { env: object }): Promise<void>;
-  respond(request: Request, options: object): Promise<Response>;
-}
-
-let started: Promise<KitServer> | undefined;
-
-const server = () =>
-  (started ??= (async () => {
-    const { server } = (await import(/* @vite-ignore */ inject("kitApp"))) as { server: KitServer };
-    await server.init({ env: {} });
-    return server;
-  })());
 
 export const siteApp = {
   async fetch(
@@ -25,7 +9,9 @@ export const siteApp = {
     ctx?: Pick<ExecutionContext, "waitUntil"> &
       Partial<Pick<ExecutionContext, "passThroughOnException" | "props">>,
   ) {
-    const kit = await server();
+    // Resolve the initialized server from Vitest's current module cache. After
+    // resetModules, an older renderer would load layouts from a new Svelte runtime.
+    const { server: kit } = await import("./kit-server");
     const response = await worker.run({ env: env as Env, ctx }, () =>
       kit.respond(request, { getClientAddress: () => "192.0.2.1" }),
     );
