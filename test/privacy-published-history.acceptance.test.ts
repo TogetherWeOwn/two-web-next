@@ -120,18 +120,21 @@ describe("privacy page: machine alternate and valid controls", () => {
     expect(fetches).toBe(0);
   });
 
-  it("PH-C03 CONTROL keeps v19 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
-    expect(POLICY_VERSION).toBe(19);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v19.md");
+  it("PH-C03 CONTROL keeps v20 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
+    expect(POLICY_VERSION).toBe(20);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v20.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "643b59782502fdbf1908b00606aeb1b53d6239dc179af04852a861234931d0c3",
+      "5d458e6eef18c20cd9ef24fde4fab3e4b6dce9e258eeaed840ac20f647470bc5",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "17f6b62931b3d6da4447926a0ac2446d52a9ecf6e33a4a1e3f1bf77bdc95db72",
+      "be541d173f70c531d2ac6f732c0bb8d8654d1cc3471b8ee20e83cd2f90846146",
     );
     expect(
-      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-8])\.md$/.test(path)),
+      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-9])\.md$/.test(path)),
     ).toEqual([]);
+    expect(sha256(readFileSync(join(historyRoot, "content/privacy-policy-v19.md")))).toBe(
+      "643b59782502fdbf1908b00606aeb1b53d6239dc179af04852a861234931d0c3",
+    );
     expect(sha256(readFileSync(join(historyRoot, "content/privacy-policy-v7.md")))).toBe(
       "efcb8872f82f29720cf70f0bd262314cb1c21596b9b85a8cb4a6465150dcd4d7",
     );

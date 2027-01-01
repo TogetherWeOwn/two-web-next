@@ -101,6 +101,18 @@ type Claim = { label: string; anchor: string; phrase: string; pin: string };
 const COOKIES = "Secure cookies protect sign-in";
 const CLAIMS: Claim[] = [
   {
+    label: "Saved edition browser cookie",
+    anchor: "Each saved edition uses a signed cookie",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86_400} days`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
+    label: "Game list inactivity",
+    anchor: "Wishlist entries and saved game editions expire",
+    phrase: `${ACCOUNT_GAME_RETENTION_MONTHS} months without sign-in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
+  },
+  {
     label: "Rate-limit counters",
     anchor: "Counters used to limit requests",
     phrase: `${spell(THROTTLE_COUNTER_RETENTION_MINUTES)} minutes`,
