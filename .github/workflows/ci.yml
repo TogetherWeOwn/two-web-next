@@ -166,6 +166,110 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: node --test e2e/staging/journey-ledger.test.mjs e2e/staging/journey-receipt.test.mjs
 
+  # Runs only the Vitest files this change reaches with both the machine and
+  # Postgres clocks set 400 days ahead (#3861). Tests tied to real dates fail in
+  # their own PR instead of breaking every PR months later. No secrets; read-only.
+  test_later:
+    name: Test 400 days ahead
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496 # 24.22.3-bookworm
+      options: --privileged --pid=host
+    services:
+      postgres:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      postgres-worker-2:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Trust checkout directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Find affected tests
+        id: affected
+        run: |
+          bash ci/test-later.sh list HEAD^1 > "$RUNNER_TEMP/test-later-files"
+          if [ -s "$RUNNER_TEMP/test-later-files" ]; then
+            echo "has_tests=true" >> "$GITHUB_OUTPUT"
+            echo "Affected tests ($(wc -l < "$RUNNER_TEMP/test-later-files")):"
+            cat "$RUNNER_TEMP/test-later-files"
+          else
+            echo "has_tests=false" >> "$GITHUB_OUTPUT"
+            echo "No affected Vitest files to run 400 days ahead."
+          fi
+
+      - name: Forward and verify the Postgres services
+        if: steps.affected.outputs.has_tests == 'true'
+        run: bash ci/vitest-postgres.sh forward
+
+      - name: Prepare and migrate the test databases
+        if: steps.affected.outputs.has_tests == 'true'
+        run: bash ci/vitest-postgres.sh prepare
+
+      - name: Set the clock 400 days ahead
+        id: clock
+        if: steps.affected.outputs.has_tests == 'true'
+        run: |
+          before=$(date +%s)
+          pg_before=$(PGPASSWORD=ci psql -XAt -h vitest-postgres-1 -U postgres -d postgres -c "SELECT floor(extract(epoch from clock_timestamp()))::bigint")
+          printf '%s\n' "$before" > "$RUNNER_TEMP/test-later-clock-before"
+          nsenter -t 1 -m -u -i -n -p -- bash -c "systemctl stop chrony chronyd systemd-timesyncd 2>/dev/null || true; timedatectl set-ntp false 2>/dev/null || true; date -s '+400 days'"
+          after=$(date +%s)
+          pg_after=$(PGPASSWORD=ci psql -XAt -h vitest-postgres-1 -U postgres -d postgres -c "SELECT floor(extract(epoch from clock_timestamp()))::bigint")
+          test $(( (after - before) / 86400 )) -eq 400
+          test $(( (pg_after - pg_before) / 86400 )) -eq 400
+
+      # GitHub loses step logs written while the runner clock is 90+ days ahead.
+      # Capture test output to a file and print it only after restoring the clock.
+      - name: Run affected tests 400 days ahead
+        if: steps.affected.outputs.has_tests == 'true'
+        env:
+          CI_VITEST_POSTGRES_WORKERS: "2"
+        run: |
+          set +e
+          bash ci/test-later.sh run "$RUNNER_TEMP/test-later-files" > "$RUNNER_TEMP/test-later.log" 2>&1
+          echo $? > "$RUNNER_TEMP/test-later.exit"
+
+      - name: Restore the clock
+        id: restore
+        if: always() && steps.affected.outputs.has_tests == 'true' && steps.clock.outcome != 'skipped'
+        run: |
+          if [ -f "$RUNNER_TEMP/test-later-clock-before" ]; then
+            before="$(cat "$RUNNER_TEMP/test-later-clock-before")"
+            now="$(date +%s)"
+            if [ $(( (now - before) / 86400 )) -ge 1 ]; then
+              nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'
+              restored="$(date +%s)"
+              delta=$(( restored - before ))
+              test "$delta" -ge -3600 && test "$delta" -le 3600
+            fi
+          fi
+
+      - name: Report results
+        if: always() && steps.affected.outputs.has_tests == 'true' && steps.restore.outcome == 'success'
+        run: |
+          code="$(cat "$RUNNER_TEMP/test-later.exit" 2>/dev/null || echo 1)"
+          bash ci/test-later.sh report "$RUNNER_TEMP/test-later.log" "$code"
+
   # A deploy ships everything on main, so a migration must be rollback-safe: expand now,
   # contract in a later release (.github/scripts/check-migration-safety.cjs). Depth 2
   # brings the base commit: a pull request checks out its merge commit, and a push to
@@ -211,6 +315,7 @@ jobs:
         migrations,
         build,
         test,
+        test_later,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -223,7 +328,7 @@ jobs:
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
-            | {build: ["build", "typecheck"]} as $renamed
+            | {build: ["build", "typecheck"], test_later: ["test"]} as $renamed
             | all(to_entries[];
                 .value.result == "success"
                 or (.value.result == "skipped"
