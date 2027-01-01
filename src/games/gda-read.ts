@@ -120,6 +120,7 @@ async function readDeals<D extends Deal>(
   client: GdaClient,
   deals: readonly D[],
   salesOnly = false,
+  deadline?: number,
 ) {
   const idsByRegion = new Map<GdaRegion, Set<string>>();
   const offers = deals.map((deal) => {
@@ -136,7 +137,15 @@ async function readDeals<D extends Deal>(
   const batches = new Map(
     await Promise.all(
       [...idsByRegion].map(
-        async ([region, ids]) => [region, await client.steamPricesBatch([...ids], region)] as const,
+        async ([region, ids]) =>
+          [
+            region,
+            await client.steamPricesBatch(
+              [...ids],
+              region,
+              deadline === undefined ? undefined : deadline - performance.now(),
+            ),
+          ] as const,
       ),
     ),
   );
@@ -244,9 +253,10 @@ export async function gdaDeals<D extends Deal>(
   deals: readonly D[],
   route: GdaDealsRoute | "sitemap",
   requestId?: string,
+  deadline?: number,
 ) {
   try {
-    const read = await readDeals(client, deals, true);
+    const read = await readDeals(client, deals, true, deadline);
     const { deals: served, quoteChanges, tally, outcome } = read;
     if (route === "sitemap") log(null, undefined, null, null, tally, "gda_sitemap_read");
     else log(route, requestId, null, null, tally);
