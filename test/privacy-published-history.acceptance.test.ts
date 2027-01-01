@@ -127,7 +127,7 @@ describe("privacy page: machine alternate and valid controls", () => {
       "0a804132f8780883e55899c6a7721931d9c8f1f4cbec746c2e1a199a22da9aa6",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "b02cfd507703202daa59fb52b375921472182fdb0095f1f6a755b364feb44399",
+      "85717bba2e77e6cc35105f52f686d792c0a157daeb49ff76e1addf68241bd7f2",
     );
     expect(
       fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-9])\.md$/.test(path)),
