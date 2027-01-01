@@ -262,10 +262,10 @@ function packageInvocation(tokens, start) {
         } else if (key.startsWith("sh") && "shell-mode".startsWith(key)) {
           shellOptions.set("shell-mode", negated ? !enabled : enabled);
         } else if (key.startsWith("config.")) {
-          // nopt collects repeated untyped keys into an array, which is truthy.
+          // Node rejects the array nopt builds for repeated untyped shell options.
           const value = inline?.trim() ?? (separate ? next : "true");
           const active = negated ? !enabled : !["", "false", "null"].includes(value);
-          shellOptions.set(key, shellOptions.has(key) || active);
+          shellOptions.set(key, !shellOptions.has(key) && active);
         }
       }
       if (runner === "pnpm" && tokens[index]?.value === "--") {
@@ -826,7 +826,7 @@ function tokenizeSegments(
   const flush = (separator) => {
     finishRedirection();
     const { index, script } = group ? { index: -1, script: group.text } : resolveInvocation(toks);
-    const currentGroup = group;
+    let currentGroup = group;
     group = null;
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
@@ -849,7 +849,8 @@ function tokenizeSegments(
           if (source.text) segs.push(...tokenizeSegments(source.text, source.firstLine ?? cmdLine));
         }
       } else if (input.text) {
-        // A literal shell script may launch a child shell that reads the same stdin.
+        // A literal child script can drain stdin or forward it to the outer pipeline.
+        currentGroup ??= {};
         segs.push(...tokenizeSegments(input.text, cmdLine, stdin, false, currentGroup));
       }
     } else if (entry && (WRANGLER_EXE.test(entry.value) || COMMAND_RUNNER.test(command))) {
