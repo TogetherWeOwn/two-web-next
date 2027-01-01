@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const DEFAULT_CSS = "web/src/lib/events.css";
 const ROOT_FONT_PX = 16;
 const WEEKDAY_COLUMNS = 7;
+const LONGEST_WORD_CH = 9;
 const LONGEST_WORD_WITH_FALLBACK_PX = 64;
 const CELL_BORDER_PX = 1;
 const CHIP_BORDER_PX = 2;
@@ -294,6 +295,129 @@ function isCalendarGridSelector(selector) {
   return subjectTokens(selector).some((token) => CALENDAR_GRID_ATTR.test(token));
 }
 
+function unwrapExpr(raw) {
+  let expr = raw.trim();
+  while (expr) {
+    let inner = null;
+    if (/^calc\(/i.test(expr) && expr.endsWith(")")) {
+      inner = expr.slice(5, -1);
+    } else if (expr.startsWith("(") && expr.endsWith(")")) {
+      inner = expr.slice(1, -1);
+    }
+    if (inner === null) break;
+    let depth = 0;
+    let balanced = true;
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] === "(") depth++;
+      else if (inner[i] === ")") {
+        depth--;
+        if (depth < 0) {
+          balanced = false;
+          break;
+        }
+      }
+    }
+    if (!balanced || depth !== 0) break;
+    expr = inner.trim();
+  }
+  return expr;
+}
+
+function parseChPlusPx(raw) {
+  const parts = splitTopLevel(unwrapExpr(raw), "+").map((p) => p.trim());
+  if (parts.length !== 2) return null;
+  let ch = null;
+  let px = null;
+  for (const part of parts) {
+    const chMatch = /^(\d+(?:\.\d+)?)ch$/i.exec(part);
+    if (chMatch) {
+      ch = Number(chMatch[1]);
+      continue;
+    }
+    const len = parseLengthPx(part);
+    if (len !== null) px = len;
+  }
+  return ch !== null && px !== null ? { ch, px } : null;
+}
+
+function parseFontColumnFloor(raw) {
+  const expr = unwrapExpr(raw);
+  const direct = parseChPlusPx(expr);
+  if (direct) {
+    return { chPerCol: direct.ch / WEEKDAY_COLUMNS, pxPerCol: direct.px / WEEKDAY_COLUMNS };
+  }
+  const leftMul = /^(\d+(?:\.\d+)?)\s*\*\s*(.+)$/.exec(expr);
+  if (leftMul) {
+    const term = parseChPlusPx(leftMul[2]);
+    const factor = Number(leftMul[1]);
+    if (term && factor > 0) {
+      return {
+        chPerCol: (factor * term.ch) / WEEKDAY_COLUMNS,
+        pxPerCol: (factor * term.px) / WEEKDAY_COLUMNS,
+      };
+    }
+  }
+  const rightMul = /^(.+?)\s*\*\s*(\d+(?:\.\d+)?)$/.exec(expr);
+  if (rightMul) {
+    const term = parseChPlusPx(rightMul[1]);
+    const factor = Number(rightMul[2]);
+    if (term && factor > 0) {
+      return {
+        chPerCol: (factor * term.ch) / WEEKDAY_COLUMNS,
+        pxPerCol: (factor * term.px) / WEEKDAY_COLUMNS,
+      };
+    }
+  }
+  return null;
+}
+
+function parseMaxFontColumnFloor(raw) {
+  const trimmed = raw.trim();
+  if (!/^max\(/i.test(trimmed) || !trimmed.endsWith(")")) return null;
+  const inner = trimmed.slice(4, -1);
+  const args = splitTopLevel(inner, ",").map((a) => a.trim());
+  if (!args.includes("100%")) return null;
+  let best = null;
+  for (const arg of args) {
+    const floor = parseFontColumnFloor(arg);
+    if (floor && (!best || floor.chPerCol > best.chPerCol)) best = floor;
+  }
+  return best;
+}
+
+function extractContainerWidthBounds(atRule) {
+  const match = /^@container\s+([\s\S]+)$/i.exec(atRule.trim());
+  if (!match) return [];
+  const rest = match[1].trim();
+  const bounds = [];
+  let i = 0;
+  let first = true;
+  while (i < rest.length) {
+    while (i < rest.length && /\s/.test(rest[i])) i++;
+    if (i >= rest.length) break;
+    if (!first) {
+      if (!/^or(?=\s|\()/i.test(rest.slice(i))) return [];
+      i += 2;
+      while (i < rest.length && /\s/.test(rest[i])) i++;
+    }
+    first = false;
+    if (rest[i] !== "(") return [];
+    const start = i + 1;
+    let depth = 1;
+    i++;
+    while (i < rest.length && depth > 0) {
+      if (rest[i] === "(") depth++;
+      else if (rest[i] === ")") depth--;
+      i++;
+    }
+    if (depth !== 0) return [];
+    const clause = rest.slice(start, i - 1).trim();
+    const lt = /^width\s*<\s*([\s\S]+)$/i.exec(clause);
+    if (lt) bounds.push(lt[1].trim());
+  }
+  return bounds;
+}
+
 export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
   const rules = parseRules(css);
   const errors = [];
@@ -305,22 +429,27 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
   const chipPadding = { left: 0, right: 0 };
   const badgePadding = { left: 9, right: 9 };
   const containerThresholds = [];
+  const containerFontFloors = [];
+  const hintContainerFontFloors = [];
   const conditionalGridFloors = [];
+  const conditionalGridWidths = [];
 
   for (const rule of rules) {
     const conditional = rule.atRules.length > 0;
-    const containerMatch = rule.atRules
-      .map((at) => /^@container\s*\(\s*width\s*<\s*([^)]+)\)(?:\s*or\b|$)/i.exec(at))
-      .find(Boolean);
+    const containerBounds = rule.atRules.flatMap((at) => extractContainerWidthBounds(at));
 
     for (const selector of rule.selectors) {
       const targetsBadge = selectorTargetsClass(selector, "schedule-badge");
       const targetsChip = selectorTargetsAttr(selector, "[data-cal-jump]");
       const targetsGrid = isCalendarGridSelector(selector);
+      const targetsHint = selectorTargetsClass(selector, "schedule-month-hint");
 
       for (const [prop, value] of rule.declarations) {
         if (conditional && targetsGrid && (prop === "min-width" || prop === "min-inline-size")) {
           conditionalGridFloors.push({ value, selector });
+        }
+        if (conditional && targetsGrid && (prop === "width" || prop === "inline-size")) {
+          conditionalGridWidths.push({ value, selector });
         }
         if (targetsBadge) {
           if (
@@ -364,9 +493,16 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
         }
       }
 
-      if (containerMatch && targetsGrid) {
-        const px = parseLengthPx(containerMatch[1]);
-        if (px !== null) containerThresholds.push(px);
+      if (containerBounds.length > 0 && (targetsGrid || targetsHint)) {
+        for (const bound of containerBounds) {
+          const px = parseLengthPx(bound);
+          if (px !== null && targetsGrid) containerThresholds.push(px);
+          const fontFloor = parseFontColumnFloor(bound);
+          if (fontFloor) {
+            if (targetsGrid) containerFontFloors.push(fontFloor);
+            if (targetsHint) hintContainerFontFloors.push(fontFloor);
+          }
+        }
       }
 
       if (conditional) continue;
@@ -469,6 +605,47 @@ export function checkEventsBadgeCss(css, source = DEFAULT_CSS) {
       errors.push(
         `${source}: @container (width < ${minWidthRaw}) must match [data-testid="events-calendar-grid"] min-width (${minWidthRaw}) so the scroll hint and right fade track the real scroll threshold.`,
       );
+    }
+
+    const requiredChromePx =
+      tdPadX + CELL_BORDER_PX + chipPadX + CHIP_BORDER_PX + badgePadX + BADGE_BORDER_PX;
+    const widthRaw = calendarGrid.get("width") ?? calendarGrid.get("inline-size");
+    const gridFontFloor = widthRaw ? parseMaxFontColumnFloor(widthRaw) : null;
+    if (!gridFontFloor) {
+      errors.push(
+        `${source}: unconditional .events-page [data-testid="events-calendar-grid"] rule must set a font-relative width floor such as "width: max(100%, 7 * (9ch + 44px))" so larger browser minimum font sizes never overflow badges.`,
+      );
+    } else if (
+      gridFontFloor.chPerCol < LONGEST_WORD_CH ||
+      gridFontFloor.pxPerCol < requiredChromePx
+    ) {
+      errors.push(
+        `${source}: [data-testid="events-calendar-grid"] width (${widthRaw}) allows only ${gridFontFloor.chPerCol}ch + ${gridFontFloor.pxPerCol}px per weekday, below the ${LONGEST_WORD_CH}ch + ${requiredChromePx}px needed for whole-word badges at enlarged font sizes.`,
+      );
+    } else {
+      for (const { value, selector } of conditionalGridWidths) {
+        const condFloor = parseMaxFontColumnFloor(value);
+        if (
+          !condFloor ||
+          condFloor.chPerCol < gridFontFloor.chPerCol ||
+          condFloor.pxPerCol < gridFontFloor.pxPerCol
+        ) {
+          errors.push(
+            `${source}: "${selector}" weakens the calendar grid font-relative width to "${value}" inside an at-rule. Keep the ${widthRaw} floor at every viewport width.`,
+          );
+        }
+      }
+      const matchesFontFloor = (floors) =>
+        floors.some(
+          (f) =>
+            Math.abs(f.chPerCol - gridFontFloor.chPerCol) < 0.01 &&
+            Math.abs(f.pxPerCol - gridFontFloor.pxPerCol) < 0.01,
+        );
+      if (!matchesFontFloor(containerFontFloors) || !matchesFontFloor(hintContainerFontFloors)) {
+        errors.push(
+          `${source}: @container must include a font-relative threshold matching [data-testid="events-calendar-grid"] width (${widthRaw}) so the scroll hint and right fade appear when enlarged fonts trigger horizontal scrolling.`,
+        );
+      }
     }
   }
 

@@ -177,6 +177,31 @@ describe("calendar status badge structural CSS contract", () => {
     );
   });
 
+  it("rejects removing or weakening the font-relative column floor and scroll-hint threshold", () => {
+    const fixedWidthOnly = eventsCss.replace("width: max(100%, 7 * (9ch + 44px));", "width: 100%;");
+    expect(checkEventsBadgeCss(fixedWidthOnly, "fixed-width").join("\n")).toMatch(
+      /font-relative width floor/,
+    );
+
+    const tooNarrowCh = eventsCss
+      .replace("width: max(100%, 7 * (9ch + 44px));", "width: max(100%, 7 * (7ch + 44px));")
+      .replace("calc(7 * (9ch + 44px))", "calc(7 * (7ch + 44px))");
+    expect(checkEventsBadgeCss(tooNarrowCh, "narrow-ch").join("\n")).toMatch(/below the 9ch/);
+
+    const missingFontThreshold = eventsCss.replace(
+      "@container (width < 48rem) or (width < calc(7 * (9ch + 44px)))",
+      "@container (width < 48rem)",
+    );
+    expect(checkEventsBadgeCss(missingFontThreshold, "missing-font-threshold").join("\n")).toMatch(
+      /font-relative threshold/,
+    );
+
+    const weakenedConditionalWidth = `${eventsCss}\n@media (max-width: 780px) { .events-page [data-testid="events-calendar-grid"] { width: 100%; } }`;
+    expect(checkEventsBadgeCss(weakenedConditionalWidth, "cond-width").join("\n")).toMatch(
+      /weakens the calendar grid font-relative width/,
+    );
+  });
+
   it("keeps passing when unrelated styling, comments, or formatting change", () => {
     const refactored = `/* comment with overflow: hidden */\n${eventsCss.replace(
       "margin-top: 4px;",
