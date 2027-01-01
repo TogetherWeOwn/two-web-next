@@ -67,7 +67,7 @@ const scrollAttributes = { tabindex: 0 };
   {/snippet}
   <div class="schedule-month-container">
     <div class="schedule-month-frame">
-      <p class="schedule-month-hint">Scroll sideways for Fri–Sun →</p>
+      <p class="schedule-month-hint">Scroll sideways to see the full calendar</p>
       <div role="region" aria-label={EVENTS_CALENDAR_SCROLL_LABEL} {...scrollAttributes} data-testid="events-calendar-scroll">
         {@render monthTable()}
       </div>

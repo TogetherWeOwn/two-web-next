@@ -17,17 +17,17 @@ import {
   navigationRouteFixture,
 } from "../test/helpers/calendar-navigation-acceptance";
 
-let browser: Browser;
+let defaultBrowser: Browser;
 let context: BrowserContext | undefined;
 beforeAll(async () => {
-  browser = await chromium.launch({ headless: true });
+  defaultBrowser = await chromium.launch({ headless: true });
 });
 afterEach(async () => {
   await context?.close();
   context = undefined;
 });
 afterAll(async () => {
-  await browser?.close();
+  await defaultBrowser?.close();
 });
 beforeEach(() => __resetAnonEventCacheForTests());
 const publicRoot = resolve("public");
@@ -38,6 +38,7 @@ async function open(
   width = 390,
   javaScriptEnabled = true,
   render?: ReturnType<typeof navigationRouteFixture>["request"],
+  { blockFonts = false, browser = defaultBrowser, calendarCssSuffix = "" } = {},
 ) {
   const fixture = navigationRouteFixture();
   const requests: { path: string; fragment: boolean; method: string }[] = [];
@@ -46,7 +47,7 @@ async function open(
   let fail = false;
   context = await browser.newContext({
     javaScriptEnabled,
-    viewport: { width, height: width === 390 ? 844 : 800 },
+    viewport: { width, height: width <= 430 ? 844 : 800 },
     serviceWorkers: "block",
     timezoneId: "UTC",
   });
@@ -55,6 +56,9 @@ async function open(
     const url = new URL(request.url());
     if (url.origin !== GAME_ORIGIN) {
       forbidden.push(url.origin);
+      return route.abort();
+    }
+    if (blockFonts && url.pathname.startsWith("/fonts/")) {
       return route.abort();
     }
     if (url.pathname === "/events") {
@@ -72,7 +76,10 @@ async function open(
       });
     }
     const style = kitCalendarStyles.get(url.pathname);
-    if (style !== undefined) return route.fulfill({ contentType: "text/css", body: style });
+    if (style !== undefined) {
+      const suffix = style.includes(".schedule-month-hint") ? calendarCssSuffix : "";
+      return route.fulfill({ contentType: "text/css", body: style + suffix });
+    }
     const file = resolve(publicRoot, `.${url.pathname}`);
     if (!file.startsWith(`${publicRoot}/`) || !existsSync(file))
       return route.fulfill({ status: 404, body: "" });
@@ -275,66 +282,141 @@ describe("Kit: Calendar list semantics in Chromium", () => {
   }
 });
 
+async function renderBadgeSchedule(path: string) {
+  const fixture = gameRecoveryFixture({
+    upcomingRows: [
+      {
+        ...gameRow(1, "Chess"),
+        title: "Cooperative expedition",
+        startsAt: new Date("2099-05-04T20:00:00Z"),
+        endsAt: new Date("2099-05-10T22:00:00Z"),
+      },
+      {
+        ...gameRow(2, "Chess"),
+        title: "Chess tournament",
+        startsAt: new Date("2099-05-05T22:00:00Z"),
+        endsAt: new Date("2099-05-05T23:00:00Z"),
+        status: "cancelled",
+      },
+    ],
+  });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2099-05-05T21:00:00Z"));
+  return fixture.render(path).finally(() => vi.useRealTimers());
+}
+
+async function inspectCalendarGridBadges(page: Page, expectSingleLineLive: boolean) {
+  const badges = page.locator("[data-cal-jump] .schedule-badge");
+  const texts = await badges.allTextContents();
+  expect(texts).toHaveLength(8);
+  expect(texts.filter((text) => text === "Happening now")).toHaveLength(7);
+  const tuesday = page.locator('td[data-date="2099-05-05"] [data-cal-jump] .schedule-badge');
+  expect(await tuesday.allTextContents()).toEqual(["Happening now", "Cancelled"]);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  return badges.evaluateAll((nodes, requireSingleLine) => {
+    const pageOverflows = document.documentElement.scrollWidth > window.innerWidth;
+    const items = nodes.map((node) => {
+      const badge = node as HTMLElement;
+      const text = Array.from(badge.childNodes).find(
+        (child): child is Text => child instanceof Text && child.data.trim() !== "",
+      );
+      if (!text) throw new Error("Missing calendar badge text");
+      const box = badge.getBoundingClientRect();
+      const chip = badge.closest("[data-cal-jump]") as HTMLElement | null;
+      const cell = badge.closest("td") as HTMLElement | null;
+      if (!chip || !cell) throw new Error("Badge missing calendar chip or cell");
+      const chipBox = chip.getBoundingClientRect();
+      const chipStyle = getComputedStyle(chip);
+      const chipInnerLeft =
+        chipBox.left + parseFloat(chipStyle.borderLeftWidth) + parseFloat(chipStyle.paddingLeft);
+      const chipInnerRight =
+        chipBox.right - parseFloat(chipStyle.borderRightWidth) - parseFloat(chipStyle.paddingRight);
+      const chipInnerTop =
+        chipBox.top + parseFloat(chipStyle.borderTopWidth) + parseFloat(chipStyle.paddingTop);
+      const chipInnerBottom =
+        chipBox.bottom -
+        parseFloat(chipStyle.borderBottomWidth) -
+        parseFloat(chipStyle.paddingBottom);
+      const cellBox = cell.getBoundingClientRect();
+      const words = Array.from(text.data.matchAll(/\S+/g), (word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        const rects = Array.from(range.getClientRects()).map(({ left, right, top, bottom }) => ({
+          left,
+          right,
+          top,
+          bottom,
+          insideBadge:
+            left >= box.left - 0.5 &&
+            right <= box.right + 0.5 &&
+            top >= box.top - 0.5 &&
+            bottom <= box.bottom + 0.5,
+        }));
+        return { word: word[0], rects };
+      });
+      const wordTops = words.flatMap((entry) => entry.rects.map((rect) => rect.top));
+      return {
+        label: text.data.trim(),
+        badgeClipped:
+          badge.scrollWidth > badge.clientWidth + 1 || badge.scrollHeight > badge.clientHeight + 1,
+        chipClipped: chip.scrollWidth > chip.clientWidth + 1,
+        outsideChipContent:
+          box.left < chipInnerLeft - 0.5 ||
+          box.right > chipInnerRight + 0.5 ||
+          box.top < chipInnerTop - 0.5 ||
+          box.bottom > chipInnerBottom + 0.5,
+        outsideCell: chipBox.left < cellBox.left - 0.5 || chipBox.right > cellBox.right + 0.5,
+        splitWords: words.filter((entry) => entry.rects.length !== 1).map((entry) => entry.word),
+        overflowWords: words
+          .filter((entry) => entry.rects.some((rect) => !rect.insideBadge))
+          .map((entry) => entry.word),
+        singleLineFailed:
+          requireSingleLine &&
+          text.data.trim() === "Happening now" &&
+          wordTops.some((top) => Math.abs(top - wordTops[0]!) > 1),
+      };
+    });
+    return { pageOverflows, items };
+  }, expectSingleLineLive);
+}
+
+async function assertCalendarGridBadges(page: Page, expectSingleLineLive: boolean) {
+  const report = await inspectCalendarGridBadges(page, expectSingleLineLive);
+  expect(report.pageOverflows).toBe(false);
+  for (const item of report.items) {
+    expect(item).toEqual({
+      label: item.label,
+      badgeClipped: false,
+      chipClipped: false,
+      outsideChipContent: false,
+      outsideCell: false,
+      splitWords: [],
+      overflowWords: [],
+      singleLineFailed: false,
+    });
+  }
+}
+
 describe(`Kit: shipped schedule navigation in Chromium`, () => {
   registerCalendarBackSearch(open);
 
   for (const width of [1280, 390]) {
     it(`${width}: calendar status badges keep whole words within their cells`, async () => {
-      const fixture = gameRecoveryFixture({
-        upcomingRows: [
-          {
-            ...gameRow(1, "Chess"),
-            title: "Cooperative expedition",
-            startsAt: new Date("2099-05-05T20:00:00Z"),
-            endsAt: new Date("2099-05-05T22:00:00Z"),
-          },
-          {
-            ...gameRow(2, "Chess"),
-            title: "Chess tournament",
-            startsAt: new Date("2099-05-05T22:00:00Z"),
-            endsAt: new Date("2099-05-05T23:00:00Z"),
-            status: "cancelled",
-          },
-        ],
-      });
       const path = "/events?view=calendar&month=2099-05";
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2099-05-05T21:00:00Z"));
-      const response = await fixture.render(path).finally(() => vi.useRealTimers());
+      const response = await renderBadgeSchedule(path);
       const journey = await open(path, width, true, async () => response.clone());
       const { page } = journey;
-      const badges = page.locator("[data-cal-jump] .schedule-badge");
-      expect(await badges.allTextContents()).toEqual(["Happening now", "Cancelled"]);
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-      });
-      const lines = await badges.evaluateAll((nodes) =>
-        nodes.map((badge) => {
-          const text = Array.from(badge.childNodes).find(
-            (node): node is Text => node instanceof Text && node.data.trim() !== "",
-          );
-          if (!text) throw new Error("Missing calendar badge text");
-          const box = badge.getBoundingClientRect();
-          const cell = badge.closest("td")?.getBoundingClientRect();
-          if (!cell || box.left < cell.left || box.right > cell.right)
-            throw new Error("Badge overflows its calendar cell");
-          return Array.from(text.data.matchAll(/\S+/g), (word) => {
-            const range = document.createRange();
-            range.setStart(text, word.index);
-            range.setEnd(text, word.index + word[0].length);
-            return Array.from(range.getClientRects(), ({ left, right }) =>
-              left >= box.left && right <= box.right ? word[0] : "overflow",
-            );
-          });
-        }),
-      );
-      expect(lines).toEqual([[["Happening"], ["now"]], [["Cancelled"]]]);
+      await assertCalendarGridBadges(page, width >= 1024);
       clean(journey);
       if (process.env.GITHUB_ACTIONS === "true") {
         const dir = "artifacts/a11y/calendar-badge-wrap";
         mkdirSync(dir, { recursive: true });
         const name = `kit-${width}x${width === 390 ? 844 : 800}`;
         const cell = page.locator('td[data-date="2099-05-05"]');
+        const badges = page.locator("[data-cal-jump] .schedule-badge");
         const scrollToCell = () =>
           cell.evaluate((node) => node.scrollIntoView({ block: "center", inline: "nearest" }));
         await scrollToCell();
@@ -450,6 +532,208 @@ describe(`Kit: shipped schedule navigation in Chromium`, () => {
       clean(journey);
     });
   }
+
+  it.each([
+    ["14px font", ".events-page [data-cal-jump] .schedule-badge { font-size: 14px }"],
+    [
+      "40px mobile cap",
+      "@media (max-width: 780px) { .events-page [data-cal-jump] .schedule-badge { max-width: 40px } }",
+    ],
+    [
+      "30px mobile cap",
+      "@media (max-width: 780px) { .events-page [data-cal-jump] .schedule-badge { max-width: 30px } }",
+    ],
+    [
+      "two-value overflow",
+      ".events-page [data-cal-jump] .schedule-badge { overflow: visible hidden; max-height: 4px }",
+    ],
+  ])("badge geometry rejects clipping from %s", async (_label, rule) => {
+    const path = "/events?view=calendar&month=2099-05";
+    const response = await renderBadgeSchedule(path);
+    const journey = await open(path, 390, true, async () => response.clone(), {
+      calendarCssSuffix: `\n${rule}`,
+    });
+    const report = await inspectCalendarGridBadges(journey.page, false);
+    expect(report.pageOverflows).toBe(false);
+    expect(
+      report.items.every(
+        ({ badgeClipped, overflowWords }) => badgeClipped || overflowWords.length > 0,
+      ),
+    ).toBe(true);
+    clean(journey);
+  });
+
+  it.each(["ltr", "rtl"] as const)(
+    "%s: calendar scroll hint stays accurate through repeated scrolling and resizing",
+    async (direction) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const journey = await open(path, 390, true, async () => response.clone());
+      const { page } = journey;
+      await page.evaluate((dir) => {
+        document.documentElement.dir = dir;
+      }, direction);
+      const scroll = page.getByTestId("events-calendar-scroll");
+      const hint = page.locator(".schedule-month-hint");
+      const visibleHints = new Set<string | null>();
+      for (const width of [390, 768, 800, 820, 834, 842, 843, 880, 1280, 820, 1280, 768]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        const max = await scroll.evaluate((node) => node.scrollWidth - node.clientWidth);
+        if (width <= 834) expect(max, `scroll range at ${width}px`).toBeGreaterThan(0);
+        if (width >= 880) expect(max, `scroll range at ${width}px`).toBe(0);
+        expect(await hint.isVisible(), `hint visibility at ${width}px`).toBe(max > 0);
+        if (max === 0) continue;
+        visibleHints.add(await hint.textContent());
+
+        const end = direction === "rtl" ? -max : max;
+        for (const left of [0, end, 0, end, 0]) {
+          const actual = await scroll.evaluate((node, target) => {
+            node.scrollTo({ left: target, behavior: "instant" });
+            return node.scrollLeft;
+          }, left);
+          // scrollWidth and clientWidth are rounded, while scrollLeft can be fractional.
+          expect(Math.abs(actual - left), `scroll endpoint at ${width}px`).toBeLessThanOrEqual(1);
+          expect(await hint.isVisible()).toBe(true);
+        }
+      }
+      expect([...visibleHints]).toEqual(["Scroll sideways to see the full calendar"]);
+      clean(journey);
+    },
+  );
+
+  it.each([768, 820])(
+    "%i: Tab reveals Sunday's calendar status badges clear of the fade",
+    async (width) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const journey = await open(path, width, false, async () => response.clone());
+      const { page } = journey;
+      await page.locator('td[data-date="2099-05-09"] a').focus();
+      await page.keyboard.press("Tab");
+      const sunday = page.locator('td[data-date="2099-05-10"] a:focus .schedule-badge');
+      await expect
+        .poll(() =>
+          sunday.evaluate((badge) => {
+            const scroll = badge.closest('[role="region"]')!;
+            const fade = getComputedStyle(scroll.parentElement!, "::after");
+            return (
+              scroll.getBoundingClientRect().right -
+              parseFloat(fade.width) -
+              badge.getBoundingClientRect().right
+            );
+          }),
+        )
+        .toBeGreaterThanOrEqual(0);
+      clean(journey);
+    },
+  );
+
+  it.each(["minimumFontSize=14", "minimumFontSize=16", "defaultFontSize=14"])(
+    "calendar status badges fit with %s",
+    async (preference) => {
+      const path = "/events?view=calendar&month=2099-05";
+      const response = await renderBadgeSchedule(path);
+      const browser = await chromium.launch({ args: [`--blink-settings=${preference}`] });
+      try {
+        const journey = await open(path, 390, true, async () => response.clone(), { browser });
+        await assertCalendarGridBadges(journey.page, false);
+        clean(journey);
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+
+  it("calendar status badges stay whole at 320 to 768px and avoid clipping at wider sizes", async () => {
+    const calendarPath = "/events?view=calendar&month=2099-05";
+    const calendarResponse = await renderBadgeSchedule(calendarPath);
+    for (const width of [320, 360, 430, 768, 820, 1024, 1440]) {
+      const journey = await open(calendarPath, width, true, async () => calendarResponse.clone());
+      await assertCalendarGridBadges(journey.page, width >= 1024);
+      clean(journey);
+      await context?.close();
+      context = undefined;
+    }
+    for (const width of [320, 768, 1280]) {
+      const journey = await open(calendarPath, width, true, async () => calendarResponse.clone(), {
+        blockFonts: true,
+      });
+      await assertCalendarGridBadges(journey.page, width >= 1024);
+      clean(journey);
+      await context?.close();
+      context = undefined;
+    }
+    const listFixture = gameRecoveryFixture({
+      upcomingRows: [
+        {
+          ...gameRow(1, "Chess"),
+          title: "SupercalifragilisticexpialidociousTournamentNight",
+          startsAt: new Date("2099-05-05T20:00:00Z"),
+          endsAt: new Date("2099-05-05T22:00:00Z"),
+        },
+      ],
+    });
+    const listPath = "/events?view=list&month=2099-05";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-05-05T21:00:00Z"));
+    const listResponse = await listFixture.render(listPath).finally(() => vi.useRealTimers());
+    for (const width of [320, 768, 1280, 1440]) {
+      const journey = await open(listPath, width, true, async () => listResponse.clone());
+      const { page } = journey;
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const result = await page.locator('[data-testid="event-ongoing"]').evaluateAll((nodes) => {
+        const pageOverflows = document.documentElement.scrollWidth > window.innerWidth;
+        const items = nodes.map((node) => {
+          const badge = node as HTMLElement;
+          const card = badge.closest('[data-testid="event-card"]') as HTMLElement | null;
+          const text = Array.from(badge.childNodes).find(
+            (child): child is Text => child instanceof Text && child.data.trim() !== "",
+          );
+          if (!card || !text) throw new Error("Missing list live badge or card");
+          const box = badge.getBoundingClientRect();
+          const cardBox = card.getBoundingClientRect();
+          const words = Array.from(text.data.matchAll(/\S+/g), (word) => {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            const rects = Array.from(range.getClientRects());
+            return {
+              word: word[0],
+              split: rects.length !== 1,
+              outsideBadge: rects.some(
+                ({ left, right, top, bottom }) =>
+                  left < box.left - 0.5 ||
+                  right > box.right + 0.5 ||
+                  top < box.top - 0.5 ||
+                  bottom > box.bottom + 0.5,
+              ),
+            };
+          });
+          return {
+            clipped:
+              badge.scrollWidth > badge.clientWidth + 1 ||
+              badge.scrollHeight > badge.clientHeight + 1,
+            outsideCard: box.left < cardBox.left - 0.5 || box.right > cardBox.right + 0.5,
+            splitWords: words.filter((entry) => entry.split).map((entry) => entry.word),
+            overflowWords: words.filter((entry) => entry.outsideBadge).map((entry) => entry.word),
+          };
+        });
+        return { pageOverflows, items };
+      });
+      expect(result).toEqual({
+        pageOverflows: false,
+        items: [{ clipped: false, outsideCard: false, splitWords: [], overflowWords: [] }],
+      });
+      clean(journey);
+      await context?.close();
+      context = undefined;
+    }
+  });
 
   it("CONTROL: existing next/history and search-forced preview work in this real transport", async () => {
     const journey = await open("/events?game=Chess&page=2");
