@@ -102,6 +102,23 @@ on shard 1. Its `test:smoke` command runs the Kit event-detail rollback,
 parity gate and CI wiring tests. The required `check` job aggregates the
 job results. The gate tests expect the three login journeys and nine
 other uncovered routes to remain visible until coverage changes.
+
+Five test files still read the missing `.github/workflows/e2e.yml` file.
+Those assertions can fail when run separately. None of these readers
+starts the retired workflow, and this repair leaves their checks in place.
+
+| Test file | Command that includes it |
+| --- | --- |
+| `ci/kit-visual-accept.test.mjs` | `npm run kit-parity:test` |
+| `ci/kit-client-ratchet.test.mjs` | `npm run kit-client-ratchet:selftest` |
+| `ci/check-auth-perf.test.mjs` | `node --test ci/check-auth-perf.test.mjs` |
+| `e2e/qa-login-budget.test.mjs` | `npm run e2e:safety` |
+| `e2e/safety.test.mjs` | `npm run e2e:safety` |
+
+Use `git grep -n -F e2e.yml -- .github/workflows ci e2e` to check
+workflow references and test readers, including the filename list in
+the client ratchet test.
+
 The benchmark and Playwright runner commands below remain available.
 
 1. Kit workspace install + `svelte-check` (shell basics)
