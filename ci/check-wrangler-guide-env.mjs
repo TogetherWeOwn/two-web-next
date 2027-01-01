@@ -120,7 +120,8 @@ const NPM_SWITCHES = new Set(
 );
 const TOK_RE =
   /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
-const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
+// Braces are ordinary words unless the compound-command parser recognizes a group.
+const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&()`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&|<&|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
 const nl = (s) => (s.match(/\n/g) ?? []).length;
@@ -524,7 +525,8 @@ function commandSubstitutionEnd(text, start, opener, closing) {
   tokens.lastIndex = start;
   const pending = [];
   let delimiterDoc = null;
-  const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
+  const outerCompound = compoundEnd.has(opener);
+  const endings = outerCompound ? [compoundEnd.get(opener)] : [];
   // Recognize ;;, ;& and ;;& after line joining, keeping physical offsets.
   const armEnd = /;(?:\\\n)*(?:;(?:(?:\\\n)*&)?|&)/y;
   const cases = opener === "case" ? [{ depth: 1, phase: "subject" }] : [];
@@ -618,19 +620,23 @@ function commandSubstitutionEnd(text, start, opener, closing) {
     const opensCompound = keyword && compoundEnd.has(raw);
     if (opensCompound && raw === "case") cases.push({ depth, phase: "subject" });
     if (keyword && raw === "esac") cases.pop();
+    let closesCompound = false;
     if (keyword && raw === endings.at(-1)) {
+      closesCompound = true;
       endings.pop();
-      if (!endings.length) {
+      if (outerCompound && !endings.length) {
         closing.end = tokens.lastIndex;
         return match.index;
       }
-    } else if (endings.length && opensCompound) {
+    } else if (opensCompound) {
       endings.push(compoundEnd.get(raw));
     }
     commandPosition =
       raw === "{" || raw === "}"
         ? braceToken
-        : SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
+        : closesCompound ||
+          SEP_RE.test(raw) ||
+          (commandPosition && isGroupPrefix(raw, previousWord));
     previousWord = raw;
     if (raw === '"' || raw === "`") {
       const end =
@@ -988,7 +994,7 @@ function tokenizeSegments(
       !arithmetic &&
       !group &&
       ((raw === "(" && !opensArithmetic) ||
-        ((raw === "{" || compoundEnd.has(raw)) && /[\s(]/.test(text[re.lastIndex]))) &&
+        ((raw === "{" || compoundEnd.has(raw)) && /^[\s(<>]/.test(text.slice(re.lastIndex)))) &&
       toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
       const closing = {};
@@ -1077,6 +1083,17 @@ function tokenizeSegments(
         if (/^0?<<<$/.test(raw)) stdin = hereString;
       }
       continue;
+    }
+    if (
+      group &&
+      !join &&
+      !redirectWord &&
+      !delimiterDoc &&
+      !hereString &&
+      !hereDocOperator &&
+      /^(?:then|elif|else|do)$/.test(raw)
+    ) {
+      flush(";");
     }
     const val = substituted ? SHELL_EXPANSION : unquoteWord(raw);
     if (hereDocOperator) {
