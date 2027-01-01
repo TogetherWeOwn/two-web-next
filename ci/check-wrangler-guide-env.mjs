@@ -81,6 +81,9 @@ const PNPM_OTHER_OPTIONS = [
   "--fail-if-no-match",
   "--shell-mode",
   "--recursive",
+];
+const PNPM_EXEC_OPTIONS = [
+  ...PNPM_OTHER_OPTIONS,
   "--reverse",
   "--reporter-hide-prefix",
   "--report-summary",
@@ -96,7 +99,8 @@ function pnpmOption(option, values) {
   if (option.includes("=") || PNPM_CLUSTER.test(option)) return option;
   const prefix = option.replace(/^-+/, "--");
   if (values.has(prefix)) return prefix;
-  const matches = [...values, ...PNPM_OTHER_OPTIONS].filter((key) => key.startsWith(prefix));
+  const others = values === PNPM_DLX_VALUE_OPTIONS ? PNPM_OTHER_OPTIONS : PNPM_EXEC_OPTIONS;
+  const matches = [...values, ...others].filter((key) => key.startsWith(prefix));
   return matches.length === 1 ? matches[0] : option;
 }
 
@@ -231,10 +235,10 @@ function packageInvocation(tokens, start) {
         const separate = inline === undefined && (next === "true" || next === "false");
         if (separate) index++;
         const enabled = (inline ?? (separate ? next : "true")) === "true";
-        // exec and dlx expose shell-mode but not shell-emulator. nopt
-        // expands the s+h shorthand pair before checking long prefixes.
-        const shellOption = /^-+(?:no-no-)*(no-)?(she.*)$/.exec(name);
-        if (shellOption && "shell-mode".startsWith(shellOption[2])) {
+        // nopt expands bare sh as two flags before removing no- prefixes.
+        // After negation, sh uniquely abbreviates shell-mode.
+        const shellOption = /^-+(?:no-no-)*(no-)?(sh.*)$/.exec(name);
+        if (!cluster && shellOption && "shell-mode".startsWith(shellOption[2])) {
           shellMode = shellOption[1] ? !enabled : enabled;
         } else if (cluster && name.endsWith("c")) shellMode = enabled;
       }
@@ -243,10 +247,21 @@ function packageInvocation(tokens, start) {
         index++;
       }
     };
-    consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
-    if (runner === "pnpm" && /^(?:recursive|multi|m)$/.test(tokens[index]?.value)) {
-      index++;
-      consumeOptions(PNPM_GLOBAL_VALUE_OPTIONS);
+    const consumeGlobalOptions = (options) => {
+      consumeOptions(options);
+      if (runner === "pnpm" && /^(?:recursive|multi|m)$/.test(tokens[index]?.value)) {
+        index++;
+        consumeOptions(options);
+      }
+    };
+    consumeGlobalOptions(PNPM_GLOBAL_VALUE_OPTIONS);
+    // Before dlx, a value option such as --rep may be ambiguous only in exec.
+    // Retry with dlx's option table only if it actually leads to dlx.
+    if (runner === "pnpm" && !["exec", "dlx", "wrangler"].includes(tokens[index]?.value)) {
+      index = start + 1;
+      shellMode = terminated = false;
+      consumeGlobalOptions(PNPM_DLX_VALUE_OPTIONS);
+      if (tokens[index]?.value !== "dlx") return undefined;
     }
     const subcommand = tokens[index]?.value;
     // With no package script named wrangler, pnpm dispatches the local binary.
@@ -750,7 +765,8 @@ function tokenizeSegments(
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
   let arithmeticDepth = 0;
-  let conditionalPipeline = false,
+  let pipelineDrainsInput = false,
+    conditionalPipeline = false,
     group = null,
     toks = [],
     line = startLine,
@@ -814,6 +830,18 @@ function tokenizeSegments(
     }
     const copiesInput = command === "cat" && catCopiesStdin(toks.slice(index + 1));
     const output = currentGroup?.forwarded ?? (copiesInput ? stdin : null);
+    // resolveInvocation has already consumed wrapper flags and their operands.
+    // Their count does not affect whether the foreground cat drains stdin.
+    const directCat =
+      command === "cat" &&
+      copiesInput &&
+      (index === 0 ||
+        /^[A-Za-z_]\w*\+?=/.test(toks[0]?.raw) ||
+        ["command", "time", "!", "env"].includes(toks[0]?.value.split("/").at(-1)));
+    // A redirect can discard output even though the stage consumed stdin.
+    // Commit the drain only once the pipeline's final separator is known.
+    if ((currentGroup?.drained || directCat) && stdin && stdin === inheritedInput)
+      pipelineDrainsInput = true;
     if (separator === "|" || separator === "|&") {
       stdin = stdoutRedirected ? null : output;
     } else {
@@ -821,18 +849,8 @@ function tokenizeSegments(
       if (parentGroup && output && !stdoutRedirected) {
         (parentGroup.forwarded ??= []).push(...(Array.isArray(output) ? output : [output]));
       }
-      // resolveInvocation has already consumed wrapper flags and their operands.
-      // Their count does not affect whether the foreground cat drains stdin.
-      const directCat =
-        command === "cat" &&
-        copiesInput &&
-        (index === 0 ||
-          /^[A-Za-z_]\w*\+?=/.test(toks[0]?.raw) ||
-          ["command", "time", "!", "env"].includes(toks[0]?.value.split("/").at(-1)));
       if (
-        (currentGroup?.drained || directCat) &&
-        stdin &&
-        stdin === inheritedInput &&
+        pipelineDrainsInput &&
         !parentGroup?.conditional &&
         !conditionalPipeline &&
         separator !== "&"
@@ -840,6 +858,7 @@ function tokenizeSegments(
         if (parentGroup) parentGroup.drained = true;
         inheritedInput = null;
       }
+      pipelineDrainsInput = false;
       // && and || govern the entire following pipeline, including its last consumer.
       conditionalPipeline = separator === "&&" || separator === "||";
       stdin = inheritedInput;
