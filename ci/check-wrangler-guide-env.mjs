@@ -84,7 +84,7 @@ const NPM_SWITCHES = new Set(
     .split(" "),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&|<&|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
@@ -666,20 +666,27 @@ function unquoteWord(raw) {
       t: "\t",
       v: "\v",
     };
-    return raw
-      .slice(2, -1)
-      .replace(
-        /\\(x[\da-fA-F]{1,2}|u[\da-fA-F]{1,4}|U[\da-fA-F]{1,8}|[0-7]{1,3}|[abefnrtvE\\'"])/g,
-        (_, code) => {
-          if (/^[uU]/.test(code)) {
-            const point = Number.parseInt(code.slice(1), 16);
-            return point <= 0x10ffff ? String.fromCodePoint(point) : _;
-          }
-          if (code.startsWith("x")) return String.fromCharCode(Number.parseInt(code.slice(1), 16));
-          if (/^[0-7]/.test(code)) return String.fromCharCode(Number.parseInt(code, 8) % 256);
-          return escapes[code] ?? code;
-        },
-      );
+    return (
+      raw
+        .slice(2, -1)
+        .replace(
+          /\\(x[\da-fA-F]{1,2}|u[\da-fA-F]{1,4}|U[\da-fA-F]{1,8}|[0-7]{1,3}|c[\x20-\x7e]|[?abefnrtvE\\'"])/g,
+          (_, code) => {
+            if (code.startsWith("c"))
+              return String.fromCharCode(code[1] === "?" ? 127 : code.charCodeAt(1) & 31);
+            if (/^[uU]/.test(code)) {
+              const point = Number.parseInt(code.slice(1), 16);
+              return point <= 0x10ffff ? String.fromCodePoint(point) : _;
+            }
+            if (code.startsWith("x"))
+              return String.fromCharCode(Number.parseInt(code.slice(1), 16));
+            if (/^[0-7]/.test(code)) return String.fromCharCode(Number.parseInt(code, 8) % 256);
+            return escapes[code] ?? code;
+          },
+        )
+        // Bash truncates the decoded fragment at NUL before adjoining other words.
+        .split("\0", 1)[0]
+    );
   }
   return raw[0] === "'"
     ? raw.slice(1, -1)
