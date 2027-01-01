@@ -396,13 +396,19 @@ function isGroupPrefix(raw, previous) {
   );
 }
 
+// Look ahead without moving the tokenizer, which counts physical lines.
+function afterContinuations(text, index) {
+  while (text.startsWith("\\\n", index)) index += 2;
+  return index;
+}
+
 // Join unquoted operators and keyword fragments without changing source offsets.
 function logicalWord(text, tokens, raw) {
   if (/^\d/.test(raw) && /[<>]/.test(raw)) raw = raw.replace(/\\\n/g, "");
   if (REDIR_RE.test(raw) || raw === "&" || raw === "|") {
     // Join redirects, conditionals and pipelines before tracking stdin ownership.
     while (tokens.lastIndex < text.length) {
-      while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
+      tokens.lastIndex = afterContinuations(text, tokens.lastIndex);
       const next = text[tokens.lastIndex];
       if (!next || !(REDIR_RE.test(raw + next) || SEP_RE.test(raw + next))) break;
       raw += next;
@@ -411,14 +417,13 @@ function logicalWord(text, tokens, raw) {
     return raw;
   }
   if (raw === "{" || raw === "}") {
-    while (text.startsWith("\\\n", tokens.lastIndex)) tokens.lastIndex += 2;
+    tokens.lastIndex = afterContinuations(text, tokens.lastIndex);
     return raw;
   }
   if (!/^[a-zA-Z-]+$/.test(raw)) return raw;
   while (text.startsWith("\\\n", tokens.lastIndex)) {
-    do tokens.lastIndex += 2;
-    while (text.startsWith("\\\n", tokens.lastIndex));
-    const next = tokens.lastIndex;
+    const next = afterContinuations(text, tokens.lastIndex);
+    tokens.lastIndex = next;
     const fragment = tokens.exec(text);
     if (!fragment || fragment.index !== next || !/^[a-zA-Z-]+$/.test(fragment[0])) {
       tokens.lastIndex = next;
@@ -451,7 +456,7 @@ function commandSubstitutionEnd(text, start, opener, closing) {
   let depth = 1;
   // Only $( has consumed the first parenthesis of a possible $(( expansion.
   // For if((...)) and similar conditions the loop sees both parentheses.
-  let arithmeticDepth = opener === "$(" && text[start] === "(" ? 1 : 0;
+  let arithmeticDepth = opener === "$(" && text[afterContinuations(text, start)] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
     let raw = logicalWord(text, tokens, match[0]);
     if (raw === "\\\n") continue;
@@ -565,7 +570,8 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       }
     } else if (raw === "$(" || raw === "(") {
       depth++;
-      if (!arithmeticDepth && text[tokens.lastIndex] === "(") arithmeticDepth = depth;
+      if (!arithmeticDepth && text[afterContinuations(text, tokens.lastIndex)] === "(")
+        arithmeticDepth = depth;
     } else if (raw === ")") {
       if (depth === arithmeticDepth) arithmeticDepth = 0;
       if (--depth === 0) return match.index;
@@ -593,7 +599,7 @@ function expandCommandSubstitutions(text, line, input) {
         text.slice(start, end),
         line + nl(text.slice(0, start)),
         input,
-        opener === "$(" && text[start] === "(",
+        opener === "$(" && text[afterContinuations(text, start)] === "(",
       ),
     );
     remainder += text.slice(from, match.index) + SHELL_EXPANSION;
@@ -840,7 +846,12 @@ function tokenizeSegments(
         substituted = !hereDocOperator && !delimiterDoc;
         if (substituted)
           segs.push(
-            ...tokenizeSegments(text.slice(start, end), line, input, raw.startsWith("$((")),
+            ...tokenizeSegments(
+              text.slice(start, end),
+              line,
+              input,
+              raw.startsWith("$(") && text[afterContinuations(text, start)] === "(",
+            ),
           );
       }
     }
@@ -849,12 +860,13 @@ function tokenizeSegments(
       line += nl(raw);
       continue;
     }
+    const opensArithmetic = raw === "(" && text[afterContinuations(text, re.lastIndex)] === "(";
     // Defer a compound command until its trailing redirects have selected stdin.
     if (
       !arithmeticDepth &&
       !arithmetic &&
       !group &&
-      ((raw === "(" && text[re.lastIndex] !== "(") ||
+      ((raw === "(" && !opensArithmetic) ||
         ((raw === "{" || compoundEnd.has(raw)) && /[\s(]/.test(text[re.lastIndex]))) &&
       toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
@@ -876,7 +888,9 @@ function tokenizeSegments(
     // Shifts inside ((...)) and $((...)) do not introduce heredocs.
     if (
       raw === "(" &&
-      (arithmeticDepth || text[re.lastIndex] === "(" || (arithmetic && m.index === 0))
+      (arithmeticDepth ||
+        opensArithmetic ||
+        (arithmetic && m.index === afterContinuations(text, 0)))
     )
       arithmeticDepth++;
     if (raw === ")" && arithmeticDepth) arithmeticDepth--;
