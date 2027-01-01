@@ -188,6 +188,20 @@ for (const [label, change] of [
       r.config.projects[0].repeatEach = 0;
     },
   ],
+  [
+    "non-string configured name with a different row name",
+    (r) => {
+      r.config.projects[0].name = 99;
+      r.suites[0].specs[0].tests[0].projectName = "foreign";
+    },
+  ],
+  [
+    "missing configured and row names",
+    (r) => {
+      delete r.config.projects[0].name;
+      delete r.suites[0].specs[0].tests[0].projectName;
+    },
+  ],
   ["missing spec ID", (r) => delete r.suites[0].specs[0].id],
   ["missing project ID", (r) => delete r.suites[0].specs[0].tests[0].projectId],
   [

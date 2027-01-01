@@ -233,6 +233,7 @@ function inconsistentReport({ stats, config }, rows, counts) {
   for (const project of config.projects) {
     if (
       typeof project?.id !== "string" ||
+      typeof project.name !== "string" ||
       (project.id === "" && project.name !== "") ||
       projects.has(project.id) ||
       !Number.isSafeInteger(project.repeatEach) ||
@@ -248,7 +249,7 @@ function inconsistentReport({ stats, config }, rows, counts) {
   for (const { spec, file, title, path, test } of rows) {
     const project = projects.get(test.projectId);
     if (!project || typeof spec.id !== "string" || !spec.id.trim()) return true;
-    if (typeof project.name === "string" && project.name !== test.projectName) return true;
+    if (project.name !== test.projectName) return true;
 
     // Repeats can be merged into one spec or serialized with separate IDs.
     const key = JSON.stringify([file, path, title, test.projectId]);
