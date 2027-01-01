@@ -6,13 +6,19 @@ import {
 import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb-images";
 
 const cacheControl = "public, max-age=2592000, immutable";
+const compactCover = /^\/t_cover_small(?:_2x)?\//;
+const retryCooldownMs = 1_000;
 
-function imageError(status: 404 | 502) {
+// Share only retry admission across requests in this Worker isolate.
+let retryInFlight = false;
+let retryAfter = 0;
+
+function imageError(status: 404 | 502 | 503) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 function unavailableImage(suffix: string, status: 404 | 502) {
-  const fallback = suffix.replace(/^\/t_cover_small(?:_2x)?\//, "/t_cover_big/");
+  const fallback = suffix.replace(compactCover, "/t_cover_big/");
   if (fallback === suffix) return imageError(status);
   return new Response(null, {
     status: 307,
@@ -74,11 +80,26 @@ export async function serveIgdbImage(
   }
 
   const upstreamStarted = performance.now();
-  const upstream = await fetch(IGDB_IMAGE_UPSTREAM + image.suffix, {
-    method,
-    redirect: "manual",
-    signal: AbortSignal.timeout(8_000),
-  }).catch(() => null);
+  const fetchImage = (signal: AbortSignal) =>
+    fetch(IGDB_IMAGE_UPSTREAM + image.suffix, { method, redirect: "manual", signal }).catch(
+      () => null,
+    );
+  const deadline = AbortSignal.timeout(8_000);
+  let attempt = await fetchImage(deadline);
+  let retrySuppressed = false;
+  if (!attempt && deadline.aborted && !compactCover.test(image.suffix)) {
+    retrySuppressed = retryInFlight || Date.now() < retryAfter;
+    if (!retrySuppressed) {
+      retryInFlight = true;
+      try {
+        attempt = await fetchImage(AbortSignal.timeout(8_000));
+      } finally {
+        retryAfter = Date.now() + retryCooldownMs;
+        retryInFlight = false;
+      }
+    }
+  }
+  const upstream = attempt;
   const upstreamDuration = durationSince(upstreamStarted);
   const usable =
     upstream?.status === 200 &&
@@ -93,6 +114,7 @@ export async function serveIgdbImage(
   });
   if (!usable) {
     if (upstream?.body) waitUntil(upstream.body.cancel().catch(() => undefined));
+    if (retrySuppressed) return imageError(503);
     return unavailableImage(image.suffix, upstream?.status === 404 ? 404 : 502);
   }
 
