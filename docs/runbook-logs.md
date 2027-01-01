@@ -739,7 +739,7 @@ no-secret UNKNOWN stay silent by design.
 
 | Message | Meaning | Severity | First read-only check | Fields carried |
 | --- | --- | --- | --- | --- |
-| `Own RSVPs unavailable; serving the schedule without them.` | The signed-in viewer's own RSVP lookup failed in `src/kit-events.ts`. The schedule still renders. Persisted rows omit personal RSVP status and links, while attendance counts and Discord event links can still appear. | Warning. A failure in this optional read does not fail the schedule response. | Use the request reference to find the matching `http.request` record. Check whether the read fails again and consult the database health signals. | Validated `request_id` when available and exception class only. |
+| `Own RSVPs unavailable; serving the schedule without them.` | The list view could not load a signed-in member’s own RSVPs in `src/kit-events.ts`. The schedule still renders. Persisted rows omit personal RSVP status and links. Attendance counts and the “RSVP in Discord” action can still appear. That action uses the configured Discord invite URL. | Warning. A failure in this optional read does not fail the schedule response. | If a request ID is present, find the matching `http.request` record. Check whether the read fails again and consult the database health signals. | Validated `request_id` when available and exception class only. |
 
 ### Kit public-read 503 alerts
 
