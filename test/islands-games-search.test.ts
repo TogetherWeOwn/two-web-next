@@ -260,6 +260,33 @@ describe("games title search island", () => {
     expect(tab.reads).toHaveLength(0);
   });
 
+  it.each([false, true])(
+    "keeps a revised title when its previous search is still loading (Save-Data: %s)",
+    async (saveData) => {
+      const tab = start("/games", saveData);
+      tab.search("Drift Vale");
+      tab.reads[0]!.answer({ page: gamesPage(1) });
+      tab.type("Kestrel");
+      await tab.settled();
+      expect(tab.history).toEqual(["/games"]);
+      expect(tab.page.main.childNodes).toHaveLength(24);
+      expect(tab.page.main.focused).toBe(false);
+      expect(tab.page.main.getAttribute("aria-busy")).toBeNull();
+      expect(tab.reads[0]!.signal.aborted).toBe(true);
+
+      const revised = "/games?platform=Mac&q=Kestrel";
+      await vi.advanceTimersByTimeAsync(300);
+      expect(tab.reads.map(({ path }) => path)).toEqual(saveData ? [VALE] : [VALE, revised]);
+      tab.search("Kestrel");
+      expect(tab.reads.map(({ path }) => path)).toEqual([VALE, revised]);
+      tab.reads[1]!.answer({ page: gamesPage(2) });
+      await tab.settled();
+      expect(tab.history).toEqual(["/games", revised]);
+      expect(tab.status()).toBe("Showing 2 games");
+      expect(tab.loads).toEqual([]);
+    },
+  );
+
   it.each([
     ["an error", { ok: false }],
     ["a redirect", { redirected: true, page: gamesPage(1) }],
