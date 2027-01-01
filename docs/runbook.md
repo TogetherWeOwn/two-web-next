@@ -2675,7 +2675,10 @@ It bypasses cookies, authorization, GPC, conditional and range requests,
 prefetches, and URLs or representations outside the exact HTML GET.
 
 For acceptance, run `make deps` and `npm --prefix web run build` on the exact
-candidate commit. Use `web/.svelte-kit/cloudflare/_worker.js` as the entry point
+candidate commit in an environment without Cloudflare deploy credentials.
+Load those credentials only for the verified deploy step.
+
+Use `web/.svelte-kit/cloudflare/_worker.js` as the entry point
 and `web/.svelte-kit/cloudflare/` as `ASSETS` in an isolated
 `ts-two-web-next-<key>-kit` Worker. Keep the adjacent
 `web/.svelte-kit/cloudflare-tmp/` modules available for bundling.
