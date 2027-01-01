@@ -16,9 +16,25 @@ import { fileURLToPath } from "node:url";
 import { runGate } from "../../ci/check-staging-journeys.mjs";
 import { formatLedgerMarkdown, summarizeJourneys } from "./journey-ledger.mjs";
 
-function reportWith(specs) {
+function reportWith(specs, config = {}) {
+  const stats = { expected: 0, skipped: 0, unexpected: 0, flaky: 0 };
+  const projects = new Map([["chromium", { id: "chromium", name: "chromium", repeatEach: 1 }]]);
+  for (const [index, spec] of specs.entries()) {
+    spec.id ??= String(index);
+    if (!Array.isArray(spec.tests)) continue;
+    for (const test of spec.tests) {
+      if (test) {
+        test.projectId ??= test.projectName ?? "default";
+        projects.set(test.projectId, { id: test.projectId, name: test.projectName, repeatEach: 1 });
+      }
+      const status = test?.status;
+      stats[Object.hasOwn(stats, status) ? status : "unexpected"]++;
+    }
+  }
   return {
     suites: [{ title: "e2e/staging/auth.spec.ts", file: "e2e/staging/auth.spec.ts", specs }],
+    config: { ...config, projects: [...projects.values()] },
+    stats,
   };
 }
 
@@ -198,12 +214,14 @@ test("unexpected flaky fails closed and is not counted as a clean pass", () => {
 });
 
 test("nested suites are still collected for expected journeys", () => {
+  const input = reportWith([passingSpec()]);
   const summary = summarizeJourneys({
+    ...input,
     suites: [
       {
         title: "outer",
         specs: [],
-        suites: [{ title: "inner", specs: [passingSpec()] }],
+        suites: [{ title: "inner", specs: input.suites[0].specs }],
       },
     ],
   });
@@ -875,7 +893,7 @@ test("gate exit 2 on unreadable, empty and all-skipped reports", () => {
   }
   for (const [label, report] of [
     ["empty-object", {}],
-    ["empty-suites", { suites: [] }],
+    ["empty-suites", { ...reportWith([]), suites: [] }],
   ]) {
     const paths = gateScratch(`journey-gate-empty-${label}-`);
     writeReport(paths.reportPath, report);
@@ -885,7 +903,8 @@ test("gate exit 2 on unreadable, empty and all-skipped reports", () => {
     const ledger = JSON.parse(readFileSync(paths.ledgerJsonPath, "utf8"));
     assert.equal(ledger.verdict, "empty");
     assert.match(readFileSync(paths.ledgerMdPath, "utf8"), /LOUD EMPTY/);
-    assert.match(streams.err, /LOUD ALL-SKIPPED/);
+    if (label === "empty-object") assertDiagnostic(ledger, "report_invalid_shape");
+    else assert.match(streams.err, /LOUD ALL-SKIPPED/);
   }
   {
     const paths = gateScratch("journey-gate-all-skipped-");
@@ -1127,8 +1146,7 @@ function diagnosticReceipt(run) {
 
 test("CLI defaults write only derived ledger files beside the original report", (t) => {
   const raw = JSON.stringify({
-    ...reportWith([passingSpec()]),
-    config: { fixture: "raw-report-canary" },
+    ...reportWith([passingSpec()], { fixture: "raw-report-canary" }),
   });
   const run = diagnosticRun(t, {
     raw,
@@ -1456,9 +1474,8 @@ test("diagnostic acceptance: global errors emit only safe fields, never raw repo
   };
   const run = diagnosticRun(t, {
     report: {
-      ...reportWith([passingSpec()]),
+      ...reportWith([passingSpec()], { private: "fixture-config-canary" }),
       errors: [rawError],
-      config: { private: "fixture-config-canary" },
     },
   });
   assert.equal(run.status, 1);
