@@ -733,14 +733,16 @@ const compoundEnd = new Map([
 
 function isGroupPrefix(raw, previous) {
   // Only a preceding time prefix can admit -p, and either form accepts --.
-  // Bash function definitions ("function name { ...; }") also precede compound bodies.
+  // Bash function definitions ("function name { ...; }") and named coprocesses
+  // ("coproc name { ...; }") also precede compound bodies.
   return (
     SHELL_PREFIX.test(raw) ||
     raw === "time" ||
     (raw === "-p" && previous === "time") ||
     (raw === "--" && (previous === "time" || previous === "-p")) ||
     (raw === "function" && previous !== "function") ||
-    (previous === "function" && raw !== "function")
+    (previous === "function" && raw !== "function") ||
+    (previous === "coproc" && /^[A-Za-z_]\w*$/.test(raw))
   );
 }
 
@@ -1292,7 +1294,8 @@ function tokenizeSegments(
       if (end !== -1) {
         group = {
           text: text.slice(re.lastIndex, end),
-          conditional: compoundEnd.has(raw) || toks.some(({ raw }) => raw === "function"),
+          conditional:
+            compoundEnd.has(raw) || toks.some(({ raw }) => raw === "function" || raw === "coproc"),
           patterns: closing.patterns,
         };
         cmdLine = line;

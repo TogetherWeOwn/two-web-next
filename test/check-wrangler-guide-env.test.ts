@@ -1198,6 +1198,59 @@ describe("wrangler guide env guard", () => {
     expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 1, errors: [] });
   });
 
+  it.each([
+    [
+      "named compound brace",
+      "coproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait",
+    ],
+    ["named subshell", "coproc worker ( wrangler deploy --config tail/wrangler.jsonc ); wait"],
+    [
+      "named conditional compound",
+      "coproc worker if true; then wrangler deploy --config tail/wrangler.jsonc; fi; wait",
+    ],
+    [
+      "named coprocess in bash heredoc",
+      "bash <<'D'\ncoproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait\nD",
+    ],
+    [
+      "named coprocess in piped bash heredoc",
+      "cat <<'D' | bash\ncoproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait\nD",
+    ],
+    [
+      "named coprocess in command substitution",
+      "echo $(coproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait)",
+    ],
+    [
+      "named coprocess with attached heredoc",
+      "coproc worker { bash -s; } <<'D'\nwrangler deploy --config tail/wrangler.jsonc\nD",
+    ],
+  ])("checks named Bash coprocess bodies (%s)", (_, command) => {
+    const missing = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
+    expect(missing.commandsChecked).toBe(1);
+    expect(missing.errors).toHaveLength(1);
+    const literal = checkMarkdownText(
+      `~~~bash\n${command.replace("tail/wrangler.jsonc", "tail/wrangler.jsonc --env staging")}\n~~~`,
+      "guide.md",
+    );
+    expect(literal).toEqual({ commandsChecked: 1, errors: [] });
+  });
+
+  it.each([
+    [
+      "named coprocess inside literal cat data",
+      "cat <<'D'\ncoproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait\nD",
+    ],
+    [
+      "named coprocess inside bash -n",
+      "bash -n <<'D'\ncoproc worker { wrangler deploy --config tail/wrangler.jsonc; }; wait\nD",
+    ],
+  ])("ignores %s", (_, command) => {
+    expect(checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md")).toEqual({
+      commandsChecked: 0,
+      errors: [],
+    });
+  });
+
   it("retains a literal target in nested package execution", () => {
     const markdown = "~~~bash\npnpm exec npx wrangler deploy -e staging\n~~~";
     expect(checkMarkdownText(markdown, "guide.md")).toEqual({ commandsChecked: 1, errors: [] });
