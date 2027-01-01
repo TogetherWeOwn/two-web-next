@@ -781,6 +781,24 @@ function unquoteWord(raw) {
       : raw.replace(/\\(.)/g, "$1");
 }
 
+// The pipeline is parsed before the heredoc bodies arrive. Each shell reading
+// stdin reserves an output for the next stage, even when its script is pending.
+function scanShellInput(source, line, segments) {
+  const pending = [source];
+  for (const input of pending) {
+    const output = input.output;
+    if (input.text) {
+      segments.push(...tokenizeSegments(input.text, input.firstLine ?? line, null, false, output));
+      if (output.output && output.forwarded) pending.push(output);
+    }
+    for (const child of input.forwarded ?? []) {
+      if (child.output) continue;
+      child.output = output;
+      pending.push(child);
+    }
+  }
+}
+
 function tokenizeSegments(
   text,
   startLine,
@@ -844,9 +862,11 @@ function tokenizeSegments(
       if (input.stdin && stdin) {
         // A group can forward several documents, including ones already read.
         for (const source of Array.isArray(stdin) ? stdin : [stdin]) {
-          if (source.execute) continue;
-          source.execute = true;
-          if (source.text) segs.push(...tokenizeSegments(source.text, source.firstLine ?? cmdLine));
+          if (source.output) continue;
+          source.output = {};
+          currentGroup ??= { forwarded: [] };
+          currentGroup.forwarded.push(source.output);
+          scanShellInput(source, cmdLine, segs);
         }
       } else if (input.text) {
         // A literal child script can drain stdin or forward it to the outer pipeline.
@@ -918,7 +938,7 @@ function tokenizeSegments(
       }
       doc.text = body;
       doc.firstLine = firstLine;
-      if (doc.execute) segs.push(...tokenizeSegments(body, firstLine));
+      if (doc.output) scanShellInput(doc, firstLine, segs);
     }
     hereDocs.length = 0;
   };
@@ -1050,7 +1070,7 @@ function tokenizeSegments(
       redirection = { operator: raw, operand: "" };
       if (/^\d*(?:<<<|<<-?)$/.test(raw)) finishRedirection();
       if (/^\d*<<<$/.test(raw)) {
-        hereString = { text: "", started: false, execute: false, input: previousInput };
+        hereString = { text: "", started: false, input: previousInput };
         if (/^0?<<<$/.test(raw)) stdin = hereString;
       }
       continue;
@@ -1062,7 +1082,6 @@ function tokenizeSegments(
         stripTabs: hereDocOperator.raw.endsWith("-"),
         expand: true,
         input: hereDocOperator.input,
-        execute: false,
       };
       hereDocs.push(delimiterDoc);
       if (/^0?<<-?$/.test(hereDocOperator.raw)) stdin = delimiterDoc;
