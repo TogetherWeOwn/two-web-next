@@ -10,7 +10,7 @@ type WorkerContext = {
 // request context, even when Vitest resets its module cache.
 const contextKey = Symbol.for("two-web-next.test.worker-context");
 const scope = globalThis as typeof globalThis & {
-  [contextKey]?: AsyncLocalStorage<WorkerContext>;
+  [key: symbol]: AsyncLocalStorage<WorkerContext> | undefined;
 };
 export const worker = (scope[contextKey] ??= new AsyncLocalStorage<WorkerContext>());
 
