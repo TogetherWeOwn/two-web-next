@@ -45,12 +45,21 @@ const WRAPPER_OPTIONS = new Map([
   ["nice", "-n --adjustment"],
   ["nohup", ""],
 ]);
-const DLX_VALUE_OPTIONS = new Set(
-  "-p --package --allow-build --cpu --libc --os --use-node-version".split(" "),
-);
 const PNPM_GLOBAL_VALUE_OPTIONS = new Set(
-  "-C --dir -F --filter --filter-prod --reporter --loglevel".split(" "),
+  "-C --dir -F --filter --filter-prod --reporter --loglevel --color --prefix --test-pattern --changed-files-ignore-pattern --workspace-packages".split(
+    " ",
+  ),
 );
+const PNPM_DLX_VALUE_OPTIONS = new Set([
+  ...PNPM_GLOBAL_VALUE_OPTIONS,
+  "--package",
+  "--allow-build",
+  "--cpu",
+  "--libc",
+  "--os",
+  "--use-node-version",
+]);
+const YARN_DLX_VALUE_OPTIONS = new Set(["-p", "--package"]);
 // npx keeps the following word with an option unless it is a switch or an inline value.
 // Include npm's Boolean configuration keys and aliases so adding a valued key needs no scanner change.
 const NPM_SWITCHES = new Set(
@@ -141,9 +150,9 @@ function packageInvocation(tokens, start) {
     if (subcommand !== "exec" && subcommand !== "dlx") return undefined;
     index++;
     if (subcommand === "dlx") {
+      const options = runner === "pnpm" ? PNPM_DLX_VALUE_OPTIONS : YARN_DLX_VALUE_OPTIONS;
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
-        const option = tokens[index].value;
-        index += DLX_VALUE_OPTIONS.has(option) || PNPM_GLOBAL_VALUE_OPTIONS.has(option) ? 2 : 1;
+        index += options.has(tokens[index].value) ? 2 : 1;
       }
     }
     if (tokens[index]?.value === "--") index++;
@@ -201,6 +210,17 @@ function shellScriptInput(args) {
     if (/^[-+][a-zA-Z]*[oO]$/.test(option) || /^(--rcfile|--init-file)$/.test(option)) index++;
   }
   return { stdin: true };
+}
+
+function catCopiesStdin(args) {
+  let endOfOptions = false;
+  for (const { value } of args) {
+    if (value === "-") continue;
+    if (endOfOptions) return false;
+    if (value === "--") endOfOptions = true;
+    else if (!/^-u+$/.test(value)) return false;
+  }
+  return true;
 }
 
 // A command substitution has its own quote boundaries inside double quotes.
@@ -357,7 +377,7 @@ function tokenizeSegments(text, startLine) {
       (separator === "|" || separator === "|&") &&
       command === "cat" &&
       !stdoutRedirected &&
-      toks.slice(index + 1).every(({ value }) => value === "-")
+      catCopiesStdin(toks.slice(index + 1))
         ? stdinDoc
         : null;
     toks = [];
@@ -461,7 +481,7 @@ function tokenizeSegments(text, startLine) {
       redirectWord = /[<>]&[\d-]/.test(raw) ? null : "awaiting";
       delimiterDoc = null;
       hereString = null;
-      if (/^0?</.test(raw)) {
+      if (/^(?:0[<>]|<)/.test(raw)) {
         stdinRedirected = true;
         stdinDoc = stdinString = null;
       }

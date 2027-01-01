@@ -212,6 +212,18 @@ describe("wrangler guide env guard", () => {
     ["substitution with a shell comment", 'echo "$(\n# 1) deploy\nwrangler deploy\n)"'],
     ["quoted Bash script from stdin", "bash <<'EOF'\nwrangler deploy\nEOF"],
     ["Bash script piped from cat", "cat <<'EOF' | bash\nwrangler deploy\nEOF"],
+    [
+      "Bash script piped from cat with its compatibility flag",
+      "cat -u <<'EOF' | bash\nwrangler deploy\nEOF",
+    ],
+    [
+      "Bash script piped from cat with an option terminator",
+      "cat -- <<'EOF' | bash\nwrangler deploy\nEOF",
+    ],
+    [
+      "Bash script piped from cat with an explicit stdin operand",
+      "cat -- - <<'EOF' | bash\nwrangler deploy\nEOF",
+    ],
     ["Bash script from an unterminated heredoc", "bash <<'EOF'\nwrangler deploy"],
     ["parent substitution in an unterminated heredoc", "cat <<EOF\n$(wrangler deploy)"],
     [
@@ -260,6 +272,9 @@ describe("wrangler guide env guard", () => {
     "corepack pnpm@10.20.0 dlx --allow-build esbuild wrangler deploy",
     "pnpm dlx --os linux --cpu x64 --libc glibc wrangler deploy",
     "pnpm dlx --reporter silent --loglevel warn --dir . -- wrangler deploy",
+    "pnpm dlx --color always --prefix . -- wrangler deploy",
+    "pnpm dlx --test-pattern tests --changed-files-ignore-pattern docs --workspace-packages packages -- wrangler deploy",
+    "pnpm dlx -p wrangler deploy",
     "corepack npm@11.0.0 exec -- wrangler deploy",
     "corepack yarn@4.0.0 dlx --package wrangler wrangler deploy",
   ])("checks and accepts literal targets in %s", (command) => {
@@ -298,6 +313,12 @@ describe("wrangler guide env guard", () => {
       "cat <<'EOF' | bash <script.sh\nwrangler deploy\nEOF",
     ],
     ["pipe overridden by cat output redirection", "cat <<'EOF' >out | bash\nwrangler deploy\nEOF"],
+    [
+      "pipe replaced by a descriptor-zero output redirect",
+      "cat <<'EOF' | bash 0>out\nwrangler deploy\nEOF",
+    ],
+    ["pipe closed on descriptor zero", "cat <<'EOF' | bash 0>&-\nwrangler deploy\nEOF"],
+    ["cat filename after the option terminator", "cat -- -u <<'EOF' | bash\nwrangler deploy\nEOF"],
     ["unterminated quoted data heredoc", "cat <<'EOF'\nwrangler deploy"],
     ["Corepack print", "corepack pnpm exec echo wrangler deploy"],
     ["Corepack package script arguments", "corepack pnpm run print wrangler deploy"],
