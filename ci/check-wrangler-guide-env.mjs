@@ -84,7 +84,7 @@ const NPM_SWITCHES = new Set(
     .split(" "),
 );
 const TOK_RE =
-  /\\\n|\n|[ \t]+|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|\d*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
+  /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?!\()|[^\s'"\\;|&()<>`$])+/g;
 const SEP_RE = /^(\$\(|&&|\|\||\|&|[;|&(){}`])$/;
 const REDIR_RE = /^\d*(?:<<<|<<-?|>>|&>>|&>|>&|<&|<>|>\||[<>])$/;
 const isOpt = (t) => !/^['"\\]/.test(t.raw) && t.value.startsWith("-");
@@ -237,6 +237,8 @@ function packageInvocation(tokens, start) {
   // interpreting --call until we know this is an executable invocation.
   let needsExec = runner === "npm";
   let pendingCall;
+  const isShortSwitch = (letter) =>
+    letter === "p" || (runner === "npm" && letter === "n") || NPM_SWITCHES.has(letter);
   while (tokens[index]) {
     const option = tokens[index];
     if (!option.value.startsWith("-")) {
@@ -255,23 +257,19 @@ function packageInvocation(tokens, start) {
       }
       break;
     }
-    const call = /^(?:-c|--call)(=|$)/.exec(option.value);
-    if (call) {
-      const script = call[1]
+    const call = /^(?:-([a-zA-Z?]*)c|--call)(=|$)/.exec(option.value);
+    const prefix = call?.[1];
+    if (call && (!prefix || (runner === "npm" && [...prefix].every(isShortSwitch)))) {
+      const script = call[2]
         ? option.scriptValue.slice(call[0].length)
         : (tokens[index + 1]?.scriptValue ?? "");
       pendingCall = { index, script };
-      index += call[1] ? 1 : 2;
+      index += call[2] ? 1 : 2;
       continue;
     }
     const key = option.value.replace(/^--?/, "");
     const next = tokens[index + 1]?.value;
-    const combinedSwitches =
-      /^-[a-zA-Z?]{2,}$/.test(option.value) &&
-      [...key].every(
-        (letter) =>
-          letter === "p" || (runner === "npm" && letter === "n") || NPM_SWITCHES.has(letter),
-      );
+    const combinedSwitches = /^-[a-zA-Z?]{2,}$/.test(option.value) && [...key].every(isShortSwitch);
     const isSwitch =
       key.startsWith("no-") ||
       NPM_SWITCHES.has(key) ||
@@ -400,6 +398,7 @@ function isGroupPrefix(raw, previous) {
 
 // Join unquoted operators and keyword fragments without changing source offsets.
 function logicalWord(text, tokens, raw) {
+  if (/^\d/.test(raw) && /[<>]/.test(raw)) raw = raw.replace(/\\\n/g, "");
   if (REDIR_RE.test(raw)) {
     // A continuation can split any part of <<-, <<< or a two-character redirect.
     while (tokens.lastIndex < text.length) {
@@ -513,6 +512,10 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       } else {
         const first = current.phase === "start";
         current.phase = "pattern";
+        // Recursive tokenization still expands substitutions in a pattern,
+        // but the pattern words themselves are never shell consumers.
+        if (opener === "case" && cases.length === 1 && raw !== ")")
+          (closing.patterns ??= new Set()).add(match.index - start);
         if (first && raw === "(") continue;
         if (raw === ")") {
           current.phase = "body";
@@ -651,6 +654,33 @@ function extractSpans(text) {
 }
 
 function unquoteWord(raw) {
+  if (raw.startsWith("$'")) {
+    const escapes = {
+      a: "\x07",
+      b: "\b",
+      e: "\x1b",
+      E: "\x1b",
+      f: "\f",
+      n: "\n",
+      r: "\r",
+      t: "\t",
+      v: "\v",
+    };
+    return raw
+      .slice(2, -1)
+      .replace(
+        /\\(x[\da-fA-F]{1,2}|u[\da-fA-F]{1,4}|U[\da-fA-F]{1,8}|[0-7]{1,3}|[abefnrtvE\\'"])/g,
+        (_, code) => {
+          if (/^[uU]/.test(code)) {
+            const point = Number.parseInt(code.slice(1), 16);
+            return point <= 0x10ffff ? String.fromCodePoint(point) : _;
+          }
+          if (code.startsWith("x")) return String.fromCharCode(Number.parseInt(code.slice(1), 16));
+          if (/^[0-7]/.test(code)) return String.fromCharCode(Number.parseInt(code, 8) % 256);
+          return escapes[code] ?? code;
+        },
+      );
+  }
   return raw[0] === "'"
     ? raw.slice(1, -1)
     : raw[0] === '"'
@@ -805,6 +835,11 @@ function tokenizeSegments(
           );
       }
     }
+    const pattern = parentGroup?.patterns?.has(m.index);
+    if (pattern && raw[0] !== '"') {
+      line += nl(raw);
+      continue;
+    }
     // Defer a compound command until its trailing redirects have selected stdin.
     if (
       !arithmeticDepth &&
@@ -817,7 +852,11 @@ function tokenizeSegments(
       const closing = {};
       const end = commandSubstitutionEnd(text, re.lastIndex, raw, closing);
       if (end !== -1) {
-        group = { text: text.slice(re.lastIndex, end), conditional: compoundEnd.has(raw) };
+        group = {
+          text: text.slice(re.lastIndex, end),
+          conditional: compoundEnd.has(raw),
+          patterns: closing.patterns,
+        };
         cmdLine = line;
         line += nl(group.text);
         re.lastIndex = closing.end ?? end + 1;
@@ -923,6 +962,7 @@ function tokenizeSegments(
       scriptValue = unquoteDouble(remainder);
     }
     line += nl(raw);
+    if (pattern) continue;
     if (hereString) {
       hereString.text += scriptValue;
       hereString.started = true;
