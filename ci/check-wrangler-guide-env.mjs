@@ -354,11 +354,8 @@ const compoundEnd = new Map([
   ["for", "done"],
 ]);
 
-function groupPrefix(tokens) {
-  return tokens.every(
-    ({ raw }, i) =>
-      SHELL_PREFIX.test(raw) || raw === "time" || (raw === "-p" && tokens[i - 1]?.raw === "time"),
-  );
+function isGroupPrefix(raw, previous) {
+  return SHELL_PREFIX.test(raw) || raw === "time" || (raw === "-p" && previous === "time");
 }
 
 function commandSubstitutionEnd(text, start, opener) {
@@ -376,6 +373,7 @@ function commandSubstitutionEnd(text, start, opener) {
   const endings = compoundEnd.has(opener) ? [compoundEnd.get(opener)] : [];
   const caseDepths = opener === "case" ? [1] : [];
   let commandPosition = true;
+  let previousWord;
   let braces = opener === "{" ? 1 : 0;
   let depth = 1;
   let arithmeticDepth = text[start] === "(" ? 1 : 0;
@@ -383,6 +381,7 @@ function commandSubstitutionEnd(text, start, opener) {
     let raw = match[0];
     if (raw === "\n") {
       commandPosition = true;
+      previousWord = undefined;
       for (const doc of pending) skipHereDoc(text, tokens, doc);
       pending.length = 0;
       delimiterDoc = null;
@@ -410,6 +409,7 @@ function commandSubstitutionEnd(text, start, opener) {
         continue;
       }
     }
+    if (raw === "\\\n") continue;
     if (!/^[ \t]+$/.test(raw)) {
       if (commandPosition && raw === "case") caseDepths.push(depth);
       if (commandPosition && raw === "esac") caseDepths.pop();
@@ -419,7 +419,8 @@ function commandSubstitutionEnd(text, start, opener) {
       } else if (endings.length && commandPosition && compoundEnd.has(raw)) {
         endings.push(compoundEnd.get(raw));
       }
-      commandPosition = SEP_RE.test(raw) || (commandPosition && SHELL_PREFIX.test(raw));
+      commandPosition = SEP_RE.test(raw) || (commandPosition && isGroupPrefix(raw, previousWord));
+      previousWord = raw;
     }
     if (raw.startsWith("#") && (match.index === start || /[\s;|&()]/.test(text[match.index - 1]))) {
       const newline = text.indexOf("\n", tokens.lastIndex);
@@ -687,7 +688,7 @@ function tokenizeSegments(
       !group &&
       ((raw === "(" && text[re.lastIndex] !== "(") ||
         ((raw === "{" || compoundEnd.has(raw)) && /\s/.test(text[re.lastIndex]))) &&
-      groupPrefix(toks)
+      toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
       const end = commandSubstitutionEnd(text, re.lastIndex, raw);
       if (end !== -1) {
