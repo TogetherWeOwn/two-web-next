@@ -29,6 +29,9 @@ import {
   testDatabaseUrl,
   type MemberDataFixture,
 } from "./helpers/member-data-db";
+import { useDiscordFixtures } from "./helpers/discord-fixture";
+
+useDiscordFixtures({ scheduledEvents: true });
 
 const runtime = vi.hoisted(() => ({
   enabled: false,

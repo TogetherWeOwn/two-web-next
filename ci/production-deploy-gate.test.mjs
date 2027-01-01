@@ -92,19 +92,6 @@ for (const override of [
   });
 }
 
-test("CLI exits nonzero with an unset flag and no credentials", () => {
-  const result = spawnSync(process.execPath, ["ci/production-deploy-gate.mjs"], {
-    env: {
-      PRODUCTION_DEPLOY_ENABLED: "",
-      GITHUB_EVENT_NAME: "workflow_dispatch",
-      GITHUB_REF: "refs/tags/production-20261228-050000",
-    },
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /deployment disabled/);
-});
-
 for (const status of [401, 403, 404, 500]) {
   test(`fails closed when Environment API returns ${status}`, async () => {
     await assert.rejects(
@@ -825,14 +812,13 @@ test("help CLI prints usage without running the gate or touching GITHUB_OUTPUT",
   for (const flag of [
     "--credentials",
     "--version-id",
-    "--rollback",
     "--already-live",
     "--check-migrations",
     "--ordinary-renderer",
   ]) {
     assert.ok(result.stdout.includes(flag), flag);
   }
-  assert.doesNotMatch(result.stdout, /--manual-rollback/);
+  assert.doesNotMatch(result.stdout, /--(?:manual-)?rollback/);
   assert.equal(result.stderr, "");
   assert.ok(!existsSync(output));
 });
@@ -1800,15 +1786,15 @@ function runWithGreenCi(args) {
   ]);
 }
 
-test("gate CLI accepts no arguments and a production rollback with matching CI", () => {
-  for (const [args, success] of [
-    [[], /^Production dispatch, .*exact-SHA CI checks passed/],
-    [["--rollback"], /^production rollback request and exact-SHA CI checks passed/],
-  ]) {
+test("retired gate CLI modes refuse before reads or writes even with matching legacy CI", () => {
+  for (const args of [[], ["--rollback"]]) {
     const result = runWithGreenCi(args);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, success);
-    assert.match(result.stderr, /FETCH/);
+    assert.equal(result.status, 2, result.stdout || result.stderr);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /CLI gates are retired/);
+    assert.match(result.stderr, /Usage: node ci\/production-deploy-gate\.mjs/);
+    assert.doesNotMatch(result.stderr, /FETCH|::error::/);
+    assert.equal(result.written, "");
   }
 });
 
