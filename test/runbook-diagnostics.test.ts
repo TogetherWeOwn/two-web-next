@@ -177,6 +177,7 @@ describe("runbook diagnostic and homepage contract", () => {
     (passage) => {
       const paragraph = runbook.slice(runbook.indexOf(passage)).split("\n\n")[0];
       expect(paragraph).toContain(`(${testDatabaseLink})`);
+      expect(paragraph).not.toContain("../README.md#database-and-migrations");
       expect(paragraph).not.toContain("../README.md#local-development");
       const destination = readFileSync(
         new URL(`../docs/${testDatabaseDoc}`, import.meta.url),
