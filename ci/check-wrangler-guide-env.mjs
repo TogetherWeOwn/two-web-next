@@ -733,11 +733,14 @@ const compoundEnd = new Map([
 
 function isGroupPrefix(raw, previous) {
   // Only a preceding time prefix can admit -p, and either form accepts --.
+  // Bash function definitions ("function name { ...; }") also precede compound bodies.
   return (
     SHELL_PREFIX.test(raw) ||
     raw === "time" ||
     (raw === "-p" && previous === "time") ||
-    (raw === "--" && (previous === "time" || previous === "-p"))
+    (raw === "--" && (previous === "time" || previous === "-p")) ||
+    (raw === "function" && previous !== "function") ||
+    (previous === "function" && raw !== "function")
   );
 }
 
@@ -851,7 +854,7 @@ function commandSubstitutionEnd(text, start, opener, closing) {
     // Only the arm body contains commands. Patterns may themselves spell
     // reserved words or braces, with an optional leading parenthesis.
     const current = cases.at(-1);
-    let keyword = commandPosition;
+    let keyword = commandPosition && previousWord !== "function";
     if (current?.depth === depth) {
       if (current.phase === "subject") {
         current.phase = "in";
@@ -1267,6 +1270,7 @@ function tokenizeSegments(
       !group &&
       ((raw === "(" && !opensArithmetic) ||
         ((raw === "{" || compoundEnd.has(raw)) && /^[\s(<>]/.test(text.slice(re.lastIndex)))) &&
+      toks.at(-1)?.raw !== "function" &&
       toks.every(({ raw }, i) => isGroupPrefix(raw, toks[i - 1]?.raw))
     ) {
       const closing = {};
@@ -1274,7 +1278,7 @@ function tokenizeSegments(
       if (end !== -1) {
         group = {
           text: text.slice(re.lastIndex, end),
-          conditional: compoundEnd.has(raw),
+          conditional: compoundEnd.has(raw) || toks.some(({ raw }) => raw === "function"),
           patterns: closing.patterns,
         };
         cmdLine = line;
