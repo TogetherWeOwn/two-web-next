@@ -236,11 +236,16 @@ function packageInvocation(tokens, start) {
         if (separate) index++;
         const enabled = (inline ?? (separate ? next : "true")) === "true";
         // nopt expands bare sh as two flags before removing no- prefixes.
-        // Only negation ignores case. startsWith keeps the option name case-sensitive.
-        const shellOption = /^-+(?:no-no-)*(no-)?(sh.*)$/i.exec(name);
-        if (!cluster && shellOption && "shell-mode".startsWith(shellOption[2])) {
-          shellMode = shellOption[1] ? !enabled : enabled;
-        } else if (cluster && name.endsWith("c")) shellMode = enabled;
+        // pnpm strips config. after abbreviation resolution, then camel-cases the key.
+        const [, negated, key] = /^-+(?:no-no-)*(no-)?(.*)$/is.exec(name);
+        if (cluster) {
+          if (name.endsWith("c")) shellMode = enabled;
+        } else if (
+          (key.startsWith("sh") && "shell-mode".startsWith(key)) ||
+          /^config\.shell(?:Mode|[-_.]mode)$/.test(key)
+        ) {
+          shellMode = negated ? !enabled : enabled;
+        }
       }
       if (runner === "pnpm" && tokens[index]?.value === "--") {
         terminated = true;
