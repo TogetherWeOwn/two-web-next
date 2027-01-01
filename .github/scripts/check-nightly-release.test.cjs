@@ -7,6 +7,7 @@ const {
   assertReleaseSource,
   isNightlyTag,
   resolveLatestNightlyCommit,
+  resolveRunDate,
   shouldReleaseNightly,
 } = require("./check-nightly-release.cjs");
 
@@ -184,4 +185,31 @@ test("a calver nightly previews its own day and counter", async () => {
     sha: "deadbeef",
     version: "2026.1205.0",
   });
+});
+
+test("nightly and preview dates stay on the run creation day across queueing and reruns", async () => {
+  for (const [runId, createdAt, startedAt, expected] of [
+    [42, "2026-12-31T23:59:57Z", "2026-12-31T23:59:58Z", "20261231"],
+    [42, "2026-12-31T23:59:57Z", "2027-01-02T13:00:00Z", "20261231"],
+    [43, "2027-01-01T00:00:00Z", "2027-01-02T13:00:00Z", "20270101"],
+  ]) {
+    const context = { repo: { owner: "example", repo: "app" }, runId };
+    const calls = [];
+    const getWorkflowRun = async (input) => {
+      calls.push(input);
+      return { data: { created_at: createdAt, run_started_at: startedAt } };
+    };
+    const github = { rest: { actions: { getWorkflowRun } } };
+    assert.equal(await resolveRunDate({ github, context }), expected);
+    assert.deepEqual(calls, [{ owner: "example", repo: "app", run_id: runId }]);
+  }
+});
+
+test("refuses an empty, missing or invalid run creation timestamp", async () => {
+  const context = { repo: { owner: "example", repo: "app" }, runId: 42 };
+  for (const created_at of [undefined, "", "2026-02-31T00:00:00Z"]) {
+    const getWorkflowRun = async () => ({ data: { created_at } });
+    const github = { rest: { actions: { getWorkflowRun } } };
+    await assert.rejects(resolveRunDate({ github, context }), /valid workflow run creation timestamp/);
+  }
 });
