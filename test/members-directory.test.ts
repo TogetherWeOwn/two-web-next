@@ -307,4 +307,50 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
       expect(visible.logged).toEqual([id(1)]);
     },
   );
+
+  it("refuses a pending result when a Web opt-out commits before read completion", async () => {
+    const visit = directoryVisitor();
+    let markConfirmationStarted!: () => void;
+    const confirmationStarted = new Promise<void>((resolve) => {
+      markConfirmationStarted = resolve;
+    });
+    let resumeConfirmation!: () => void;
+    const confirmationResumed = new Promise<void>((resolve) => {
+      resumeConfirmation = resolve;
+    });
+    const row = { guild_id: env.DISCORD_GUILD_ID };
+    const bot = drizzle(async (statement) => {
+      if (statement.includes("hidden.member_id")) {
+        return { rows: [{ ...row, hides_revision: "1", member_id: null }] };
+      }
+      markConfirmationStarted();
+      await confirmationResumed;
+      return { rows: [{ ...row, hides_revision: "1" }] };
+    });
+
+    const pending = visit(bot, "?q=Avery");
+    try {
+      expect(
+        await Promise.race([
+          confirmationStarted.then(() => "confirming"),
+          pending.then(() => "response released"),
+        ]),
+      ).toBe("confirming");
+      await fixture.db
+        .insert(profiles)
+        .values({ userId: id(2), games: [], leaderboardOptOut: true });
+    } finally {
+      resumeConfirmation();
+    }
+    const refused = await pending;
+    expect(refused.status).toBe(503);
+    expect(refused.cacheControl).toBe("private, no-store");
+    expect(refused.html).not.toContain("Avery");
+    expect(refused.logged).toEqual([]);
+
+    const fresh = await visit(bot, "?q=Avery");
+    expect(fresh.status).toBe(200);
+    expect(fresh.html).not.toContain(`href="/members/${id(2)}"`);
+    expect(fresh.logged).toEqual([]);
+  });
 });

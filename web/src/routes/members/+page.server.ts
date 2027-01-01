@@ -10,6 +10,7 @@ import {
 } from "../../../../src/leaderboards/hidden";
 import { refuseMemberRead } from "../../../../src/member-reads";
 import {
+  confirmDirectoryVisible,
   parseDirectorySelection,
   readMembersDirectory,
 } from "../../../../src/members-directory.server";
@@ -31,6 +32,9 @@ export const load: PageServerLoad = ({ locals, url, cookies, setHeaders }) =>
       const current = await readHidesRevision(bot, env.DISCORD_GUILD_ID).catch(refuseMemberRead);
       // A discarded read has already collected audit subjects. Refuse it and let the next request start fresh.
       if (current !== revision) refuseMemberRead();
+      const ids = [...data.members.map((row) => row.id), ...data.newcomers.map((row) => row.id)];
+      const visible = await confirmDirectoryVisible(db, ids).catch(refuseMemberRead);
+      if (!visible) refuseMemberRead();
       return data;
     });
     if (!directory) error(503, "Member data is temporarily unavailable.");

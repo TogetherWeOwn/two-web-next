@@ -1,4 +1,18 @@
-import { and, asc, count, desc, eq, gte, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import type { Db } from "./db/index";
 import { memberReadDb } from "./db/member-reads";
 import { profiles, users } from "./db/schema";
@@ -113,4 +127,25 @@ export async function readMembersDirectory(
       day: dayText(row.joinedAt, now),
     })),
   };
+}
+
+/**
+ * Confirm returned subjects remain eligible in the Web database at read completion,
+ * without adding extra audit subjects.
+ */
+export async function confirmDirectoryVisible(
+  connection: Db,
+  ids: readonly string[],
+): Promise<boolean> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return true;
+  const db = memberReadDb(connection);
+  const [row] = await nonSensitiveRead("directory-confirm-visible", () =>
+    db
+      .select({ visible: count() })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.userId, users.id))
+      .where(listed([], inArray(users.id, unique))),
+  );
+  return Number(row?.visible ?? 0) === unique.length;
 }
