@@ -355,7 +355,13 @@ const compoundEnd = new Map([
 ]);
 
 function isGroupPrefix(raw, previous) {
-  return SHELL_PREFIX.test(raw) || raw === "time" || (raw === "-p" && previous === "time");
+  // Only a preceding time prefix can admit -p, and either form accepts --.
+  return (
+    SHELL_PREFIX.test(raw) ||
+    raw === "time" ||
+    (raw === "-p" && previous === "time") ||
+    (raw === "--" && (previous === "time" || previous === "-p"))
+  );
 }
 
 function commandSubstitutionEnd(text, start, opener) {
