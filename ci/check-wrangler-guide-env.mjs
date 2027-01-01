@@ -105,19 +105,107 @@ function pnpmOption(option, values) {
 }
 
 const YARN_DLX_VALUE_OPTIONS = new Set(["-p", "--package"]);
-// npx keeps the following word with an option unless it is a switch or an inline value.
-// Include npm's Boolean configuration keys and aliases so adding a valued key needs no scanner change.
-const NPM_SWITCHES = new Set(
+// npm's pure-Boolean configuration keys (plus npm 11's shrinkwrap) and shorthands.
+const NPM_BOOL_OPTIONS = new Set(
   [
-    "all allow-same-version audit bin-links browser bypass-2fa color commit-hooks dangerously-allow-all-scripts description dev diff-ignore-all-space diff-name-only diff-no-prefix diff-text dry-run",
-    "engine-strict expect-results force foreground-scripts format-package-lock fund git-tag-version global global-style if-present ignore-extension ignore-scripts include-staged include-workspace-root include-attestations init-private install-links json",
-    "legacy-bundling legacy-peer-deps link long offline omit-lockfile-registry-resolved optional package-lock package-lock-only allow-unused-patches ignore-patch-failures ignore-existing keep-edit-dir parseable allow-scripts-pending allow-scripts-pin",
-    "prefer-dedupe prefer-offline prefer-online production progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional save-peer save-prod packages-all sign-git-commit sign-git-tag strict-peer-deps strict-allow-scripts strict-npmrc",
-    "strict-ssl shrinkwrap timing unicode update-notifier usage version versions workspaces workspaces-update yes always-spawn shell-auto-fallback quiet silent verbose help local no porcelain readonly desc iwr ws d dd ddd q s a f g l S B D E O P ? H h v y",
+    "all allow-same-version allow-scripts-pending allow-scripts-pin allow-unused-patches audit bin-links bypass-2fa color commit-hooks dangerously-allow-all-scripts description dev diff-ignore-all-space diff-name-only diff-no-prefix diff-text dry-run",
+    "engine-strict expect-results force foreground-scripts format-package-lock fund git-tag-version global global-style if-present ignore-existing ignore-extension ignore-patch-failures ignore-scripts include-attestations include-staged include-workspace-root init-private install-links json",
+    "keep-edit-dir legacy-bundling legacy-peer-deps link long offline omit-lockfile-registry-resolved optional package-lock package-lock-only packages-all parseable prefer-dedupe prefer-offline prefer-online production progress provenance read-only rebuild-bundle save save-bundle save-dev save-exact save-optional save-peer save-prod",
+    "shrinkwrap sign-git-commit sign-git-tag strict-allow-scripts strict-npmrc strict-peer-deps strict-ssl timing unicode update-notifier usage version versions workspaces workspaces-update yes",
   ]
     .join(" ")
     .split(" "),
 );
+const NPM_VALUED_OPTIONS = new Set(
+  [
+    "_auth access allow-directory allow-file allow-git allow-remote allow-scripts also audit-level auth-type before browser ca cache cache-max cache-min cafile call cert cidr cpu depth diff diff-dst-prefix diff-src-prefix diff-unified edit-dir editor expect-result-count expires extension-file",
+    "fetch-retries fetch-retry-factor fetch-retry-maxtimeout fetch-retry-mintimeout fetch-timeout git global-ignore-file globalconfig heading https-proxy include init-author-email init-author-name init-author-url init-license init-module init-type init-version init.author.email init.author.name init.author.url init.license init.module init.version",
+    "install-strategy key libc local-address location lockfile-version loglevel logs-dir logs-max maxsockets message min-release-age min-release-age-exclude name node-gyp node-options noproxy omit only orgs orgs-permission os otp pack-destination package packages packages-and-scopes-permission password patches-dir prefix preid provenance-file proxy",
+    "registry replace-registry-host save-prefix sbom-format sbom-type scope scopes script-shell searchexclude searchlimit searchopts searchstaleness shell tag tag-version-prefix to token-description umask user-agent userconfig viewer which workspace",
+  ]
+    .join(" ")
+    .split(" "),
+);
+const NPM_SHORTHAND_SWITCHES = new Set(
+  "d dd ddd quiet q s silent verbose desc help local n no porcelain readonly iwr ws a f g l p S B D E O P ? H h v y".split(
+    " ",
+  ),
+);
+const NPM_SHORTHAND_VALUED = new Set("enjoy-by reg c L m C w".split(" "));
+const NPM_PRESET_SHORTHANDS = new Set("d dd ddd quiet q s silent verbose".split(" "));
+const NPM_ALL_OPTIONS = [...NPM_BOOL_OPTIONS, ...NPM_VALUED_OPTIONS];
+const NPM_ALL_SHORTHANDS = [...NPM_SHORTHAND_SWITCHES, ...NPM_SHORTHAND_VALUED];
+const NPM_SINGLE_SHORTHANDS = new Set(NPM_ALL_SHORTHANDS.filter((key) => key.length === 1));
+// npx keeps the following word with an option unless it is a switch or an inline value.
+// Unlike npm, npx does not resolve abbreviations and treats -p and -n as valued options.
+const NPM_SWITCHES = new Set([
+  ...NPM_BOOL_OPTIONS,
+  ...[...NPM_SHORTHAND_SWITCHES].filter((key) => key !== "p" && key !== "n"),
+  "browser",
+  "always-spawn",
+  "shell-auto-fallback",
+]);
+
+// Mirror npm's nopt resolution: exact keys, shorthands, single-letter clusters, then unique abbreviations.
+function npmOption(rawKey) {
+  if (NPM_BOOL_OPTIONS.has(rawKey)) {
+    return { key: rawKey, isSwitch: true, acceptsBoolValue: true };
+  }
+  if (NPM_VALUED_OPTIONS.has(rawKey)) {
+    return { key: rawKey, isSwitch: false, isCall: rawKey === "call" };
+  }
+  if (NPM_SHORTHAND_SWITCHES.has(rawKey)) {
+    return {
+      key: rawKey,
+      isSwitch: true,
+      acceptsBoolValue: !NPM_PRESET_SHORTHANDS.has(rawKey),
+    };
+  }
+  if (NPM_SHORTHAND_VALUED.has(rawKey)) {
+    return { key: rawKey, isSwitch: false, isCall: rawKey === "c" };
+  }
+  if (rawKey.length >= 2 && [...rawKey].every((ch) => NPM_SINGLE_SHORTHANDS.has(ch))) {
+    const last = rawKey.at(-1);
+    const prefixSwitches = [...rawKey.slice(0, -1)].every((ch) => NPM_SHORTHAND_SWITCHES.has(ch));
+    if (last === "c" && prefixSwitches) return { key: "call", isSwitch: false, isCall: true };
+    if (NPM_SHORTHAND_VALUED.has(last)) return { key: last, isSwitch: false };
+    return {
+      key: last,
+      isSwitch: true,
+      acceptsBoolValue: !NPM_PRESET_SHORTHANDS.has(last),
+    };
+  }
+  const optionMatches = NPM_ALL_OPTIONS.filter((key) => key.startsWith(rawKey));
+  if (optionMatches.length === 1) {
+    const key = optionMatches[0];
+    const isSwitch = NPM_BOOL_OPTIONS.has(key);
+    return { key, isSwitch, isCall: key === "call", acceptsBoolValue: isSwitch };
+  }
+  const shortMatches = NPM_ALL_SHORTHANDS.filter((key) => key.startsWith(rawKey));
+  if (shortMatches.length === 1) {
+    const key = shortMatches[0];
+    const isSwitch = NPM_SHORTHAND_SWITCHES.has(key);
+    return {
+      key,
+      isSwitch,
+      isCall: key === "c",
+      acceptsBoolValue: isSwitch && !NPM_PRESET_SHORTHANDS.has(key),
+    };
+  }
+  if (/^no-/i.test(rawKey)) {
+    const stripped = rawKey.replace(/^(?:no-)+/i, "");
+    const strippedMatches = NPM_ALL_OPTIONS.filter((key) => key.startsWith(stripped));
+    const key =
+      NPM_BOOL_OPTIONS.has(stripped) || NPM_VALUED_OPTIONS.has(stripped)
+        ? stripped
+        : strippedMatches.length === 1
+          ? strippedMatches[0]
+          : stripped;
+    return { key, isSwitch: true, acceptsBoolValue: true };
+  }
+  // nopt treats unknown and ambiguous options without "=" as Boolean switches.
+  return { key: rawKey, isSwitch: true, acceptsBoolValue: true };
+}
 const TOK_RE =
   /\\\n|\n|[ \t]+|\$'(?:\\[\s\S]|[^'\\])*'|'(?:[^']*)'|"|\$\(|&&|\|\||\|&|&>>?|[;|&(){}`]|<[^<>\n'"`;|&()]+>(?=$|[\s;|&(){}])|(?:\d|\\\n)*(?:<<<|<<-?|>>|>&|<&|<>|>\||[<>])|(?:\\.|\$(?![('])|[^\s'"\\;|&()<>`$])+/g;
 // Braces are ordinary words unless the compound-command parser recognizes a group.
@@ -316,8 +404,6 @@ function packageInvocation(tokens, start) {
   // interpreting --call until we know this is an executable invocation.
   let needsExec = runner === "npm";
   let pendingCall;
-  const isShortSwitch = (letter) =>
-    letter === "p" || (runner === "npm" && letter === "n") || NPM_SWITCHES.has(letter);
   while (tokens[index]) {
     const option = tokens[index];
     if (!option.value.startsWith("-")) {
@@ -336,29 +422,43 @@ function packageInvocation(tokens, start) {
       }
       break;
     }
-    const call = /^(?:-([a-zA-Z?]*)c|--call)(=|$)/.exec(option.value);
-    const prefix = call?.[1];
-    if (call && (!prefix || (runner === "npm" && [...prefix].every(isShortSwitch)))) {
-      const script = call[2]
+    if (runner === "npm") {
+      const eq = option.value.indexOf("=");
+      const rawKey = (eq >= 0 ? option.value.slice(0, eq) : option.value).replace(/^-+/, "");
+      const resolved = npmOption(rawKey);
+      if (resolved.isCall) {
+        const script =
+          eq >= 0
+            ? option.scriptValue.slice(option.scriptValue.indexOf("=") + 1)
+            : (tokens[index + 1]?.scriptValue ?? "");
+        pendingCall = { index, script };
+        index += eq >= 0 ? 1 : 2;
+        continue;
+      }
+      const next = tokens[index + 1]?.value;
+      const hasValue = next !== undefined && !next.startsWith("-") && eq < 0;
+      const hasBooleanValue =
+        resolved.acceptsBoolValue &&
+        (next === "true" || next === "false" || (resolved.key === "color" && next === "always"));
+      index += hasValue && (!resolved.isSwitch || hasBooleanValue) ? 2 : 1;
+      continue;
+    }
+    const call = /^(?:-c|--call)(=|$)/.exec(option.value);
+    if (call) {
+      const script = call[1]
         ? option.scriptValue.slice(call[0].length)
         : (tokens[index + 1]?.scriptValue ?? "");
       pendingCall = { index, script };
-      index += call[2] ? 1 : 2;
+      index += call[1] ? 1 : 2;
       continue;
     }
     const key = option.value.replace(/^--?/, "");
     const next = tokens[index + 1]?.value;
-    const combinedSwitches = /^-[a-zA-Z?]{2,}$/.test(option.value) && [...key].every(isShortSwitch);
-    const isSwitch =
-      key.startsWith("no-") ||
-      NPM_SWITCHES.has(key) ||
-      (runner === "npm" && (key === "p" || key === "n")) ||
-      combinedSwitches;
+    const combinedSwitches =
+      /^-[a-zA-Z?]{2,}$/.test(option.value) && [...key].every((ch) => NPM_SWITCHES.has(ch));
+    const isSwitch = key.startsWith("no-") || NPM_SWITCHES.has(key) || combinedSwitches;
     const hasValue = next !== undefined && !next.startsWith("-") && !option.value.includes("=");
-    const hasBooleanValue =
-      runner === "npm" &&
-      (next === "true" || next === "false" || (key === "color" && next === "always"));
-    index += hasValue && (!isSwitch || hasBooleanValue) ? 2 : 1;
+    index += hasValue && !isSwitch ? 2 : 1;
   }
   if (needsExec) return undefined;
   return pendingCall ?? { index };
@@ -547,6 +647,12 @@ function commandSubstitutionEnd(text, start, opener, closing) {
       pending.length = 0;
       delimiterDoc = null;
       continue;
+    }
+    if (delimiterDoc?.started && /^\d+[<>]/.test(raw)) {
+      const [, digits, operator] = /^(\d+)([<>].*)$/.exec(raw);
+      delimiterDoc.delimiter += digits;
+      delimiterDoc = null;
+      raw = operator;
     }
     if (!arithmeticDepth && /^\d*<<-?$/.test(raw)) {
       delimiterDoc = { delimiter: "", stripTabs: raw.endsWith("-"), expand: true };
@@ -1064,6 +1170,25 @@ function tokenizeSegments(
       const end = text.indexOf("\n", re.lastIndex);
       re.lastIndex = end === -1 ? text.length : end;
       continue;
+    }
+    // An IO number applies only at a word boundary; digits adjoining a word belong to it.
+    if (
+      (join || delimiterDoc || hereString?.started || redirectWord === "joined") &&
+      !/^<[^<>\n'"`;|&()]+>$/.test(raw) &&
+      /^\d+[<>]/.test(raw) &&
+      REDIR_RE.test(raw)
+    ) {
+      const [, digits, operator] = /^(\d+)([<>].*)$/.exec(raw);
+      if (delimiterDoc) delimiterDoc.delimiter += digits;
+      else if (hereString?.started) hereString.text += digits;
+      else if (redirectWord === "joined") {
+        if (redirection) redirection.operand += digits;
+      } else if (join && toks.length) {
+        toks.at(-1).value += digits;
+        toks.at(-1).raw += digits;
+        toks.at(-1).scriptValue += digits;
+      }
+      raw = operator;
     }
     if (!/^<[^<>\n'"`;|&()]+>$/.test(raw) && REDIR_RE.test(raw)) {
       // Descriptor numbers are decimal. Normalize only after counting physical lines.
