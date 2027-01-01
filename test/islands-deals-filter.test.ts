@@ -828,14 +828,27 @@ describe("deals filter island", () => {
       expect([view.title(), view.jumped.slice(before)]).toEqual(["Start", []]);
     });
 
-    it("leaves the scroll alone in a browser that puts it back later", async () => {
+    it("keeps a same-offset target even if the visitor scrolls before the read finishes", async () => {
       const view = start(LOW, []);
       view.scroll.to(0, 100);
       view.back(ALL, 100);
       view.scroll.to(0, 2500);
       view.reads[0]!.answer(LONG);
       await settled();
-      // As far as the first page went.
+      expect([view.title(), view.scroll.y]).toEqual(["Long", 100]);
+    });
+
+    it("restores a same-offset target after scrolling during a failed read and retrying", async () => {
+      const view = start(LOW, []);
+      view.scroll.to(0, 900);
+      view.back(ALL, 900);
+      view.scroll.to(0, 400);
+      view.reads[0]!.lose();
+      await settled();
+      expect(view.retry()?.href).toBe(ALL);
+      view.click(view.retry()!);
+      view.reads[1]!.answer(LONG);
+      await settled();
       expect([view.title(), view.scroll.y]).toEqual(["Long", 900]);
     });
 
