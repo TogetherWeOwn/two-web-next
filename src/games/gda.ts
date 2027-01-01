@@ -83,7 +83,11 @@ export type GdaClient = {
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   gamePrices(gameId: string, region: string, remainingMs: number): Promise<GdaResult<unknown>>;
   steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
-  steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
+  steamPricesBatch(
+    appIds: readonly string[],
+    region: GdaRegion,
+    remainingMs?: number,
+  ): Promise<GdaResult<GdaSteamBatch>>;
   subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult>;
 };
 
@@ -500,7 +504,8 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       return result.ok ? { ok: true, data: result.data.changes } : result;
     },
     subscriptionGameIds,
-    steamPricesBatch: async (appIds, region) => {
+    steamPricesBatch: async (appIds, region, remainingMs = timeoutMs) => {
+      if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };
       const ids = [...new Set(appIds)];
       if (
         ids.length === 0 ||
@@ -513,6 +518,8 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       const result = await get(
         `/v1/prices/steam?ids=${ids.join(",")}&region=${region}`,
         isSteamBatchFor(ids, region),
+        undefined,
+        Math.min(timeoutMs, remainingMs),
       );
       if (!result.ok) return result;
       const batch = new Map<string, GdaSteamPrices | null>();
