@@ -72,7 +72,7 @@ const documents = [
     version: 20,
     updated: "January 1, 2027",
     // The approved file, with {date} where the publication date goes.
-    approved: "ecd82264619a43683277a147134dd57b96b59f4adac71e03781bbe5c2a02ea2a",
+    approved: "1e9b988c542f0a4400cd2c4fbef4fe8be3dd77f7328d780cef09fc008fce518a",
     source: readFileSync(POLICY_FILE, "utf8"),
     sections: 10,
     legalLinks: [{ section: "10. Contact us", inside: "strong" }],

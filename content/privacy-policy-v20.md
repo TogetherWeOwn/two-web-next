@@ -41,7 +41,7 @@ Stores handle checkout under their own policies. We earn a commission on some pu
 
 Secure cookies protect sign-in, keep you signed in and check your session. They return you to the right page after you join or retry a form. A session expires after two hours idle or 24 hours from sign-in, whichever comes first. Signing out ends it. Each time you sign in, we also save your Discord ID with the date and time, replacing the last one. Temporary sign-in and navigation cookies last up to ten minutes. Some browsers store a time locally so other tabs can detect sign-out. Blocking these functions can prevent sign-in.
 
-You can also save game editions in your browser without signing in. Each saved edition uses a signed cookie that lasts 365 days from the save. You can copy these saves to your account wishlist.
+You can also save game editions in your browser without signing in. Each saved edition uses a signed cookie that lasts 365 days from the save. You can add the games from your browser saves to your account wishlist.
 
 Cloudflare delivers pages and checks for automated traffic. Our request, error and performance logs can include your IP address, browser, device, page or command, response, data center, timings, errors, request code and Discord ID.
 
