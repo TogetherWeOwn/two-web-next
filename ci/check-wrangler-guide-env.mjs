@@ -148,6 +148,12 @@ function packageInvocation(tokens, start) {
       if (terminated) return;
       while (tokens[index]?.value.startsWith("-") && tokens[index].value !== "--") {
         const option = tokens[index].value;
+        // pnpm accepts bare --color as well as an explicit Boolean or "always".
+        if (runner === "pnpm" && option === "--color") {
+          index++;
+          if (["true", "false", "always"].includes(tokens[index]?.value)) index++;
+          continue;
+        }
         if (valueOptions.has(option)) {
           index += 2;
           continue;
