@@ -290,6 +290,23 @@ describe("wrangler guide env guard", () => {
   });
 
   it.each([
+    "coproc COMMAND",
+    "bash <<'EOF'\ncoproc COMMAND\nEOF",
+    "flock /tmp/deploy.lock COMMAND",
+    "flock -w 2 -E 75 /tmp/deploy.lock COMMAND",
+    "flock -- /tmp/deploy.lock -c 'COMMAND'",
+    "flock /tmp/deploy.lock --command 'COMMAND'",
+  ])("checks executable commands in %s", (wrapper) => {
+    const audit = (command: string) =>
+      checkMarkdownText(`~~~bash\n${wrapper.replace("COMMAND", command)}\n~~~`, "guide.md");
+    const missing = audit("wrangler deploy --config tail/wrangler.jsonc");
+    expect(missing.commandsChecked).toBe(1);
+    expect(missing.errors).toHaveLength(1);
+    expect(audit("wrangler deploy --env staging")).toEqual({ commandsChecked: 1, errors: [] });
+    expect(audit("echo wrangler deploy")).toEqual({ commandsChecked: 0, errors: [] });
+  });
+
+  it.each([
     "npx --package=wrangler --shell /bin/bash wrangler deploy",
     "npx --package=wrangler --fetch-retries 2 wrangler deploy",
     "npx --package=wrangler --logs-dir ./logs wrangler deploy",

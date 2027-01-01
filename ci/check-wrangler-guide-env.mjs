@@ -24,7 +24,7 @@ const VALUE_OPTIONS = new Set(
   ),
 );
 const SHELL_FENCE = /^(?:sh|bash|dash|zsh|ksh|shell|shell-session|console)?$/i;
-const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do)$|[A-Za-z_]\w*\+?=)/;
+const SHELL_PREFIX = /^(?:(?:\$|!|if|then|elif|else|while|until|do|coproc)$|[A-Za-z_]\w*\+?=)/;
 const COMMAND_RUNNER = /^(?:npx|npm|pnpm|yarn|bun|bunx|node)$/;
 const SHELL_COMMAND = /^(?:sh|bash|dash|zsh|ksh)$/;
 const STDIN_PATHS = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
@@ -42,6 +42,7 @@ const WRAPPER_OPTIONS = new Map([
   ["command", ""],
   ["corepack", ""],
   ["time", "-o --output -f --format"],
+  ["flock", "-w --timeout -E --conflict-exit-code"],
   ["timeout", "-s --signal -k --kill-after"],
   ["nice", "-n --adjustment"],
   ["nohup", ""],
@@ -107,19 +108,19 @@ function commandStart(tokens, start = 0) {
     }
 
     const wrapper = token.value.split("/").at(-1);
-    if (!WRAPPER_OPTIONS.has(wrapper)) return index;
+    if (!WRAPPER_OPTIONS.has(wrapper)) return { index };
     const options = WRAPPER_OPTIONS.get(wrapper).split(" ");
     index++;
     while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
-      if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return -1;
+      if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return { index: -1 };
       if (wrapper === "env" && /^(?:-S|--split-string(?:=|$))/.test(option)) {
         const separate = option === "-S" || option === "--split-string";
         const text = separate
           ? tokens[index + 1]?.scriptValue
           : tokens[index].scriptValue.replace(/^(?:-S|--split-string=)/, "");
         const words = splitEnvString(text);
-        if (!words) return -1;
+        if (!words) return { index: -1 };
         tokens.splice(index, separate ? 2 : 1, ...words);
         continue;
       }
@@ -129,10 +130,16 @@ function commandStart(tokens, start = 0) {
     if (wrapper === "env") {
       while (tokens[index] && /^[^=]+=/.test(tokens[index].value)) index++;
     }
-    if (wrapper === "corepack" && !packageInvocation(tokens, index)) return -1;
+    if (wrapper === "corepack" && !packageInvocation(tokens, index)) return { index: -1 };
     if (wrapper === "timeout") index++;
+    if (wrapper === "flock") {
+      index++; // Lock file or directory.
+      if (tokens[index]?.value === "-c" || tokens[index]?.value === "--command") {
+        return { index, script: tokens[index + 1]?.scriptValue ?? "" };
+      }
+    }
   }
-  return -1;
+  return { index: -1 };
 }
 
 function packageInvocation(tokens, start) {
@@ -236,13 +243,14 @@ function packageInvocation(tokens, start) {
 }
 
 function resolveInvocation(tokens, start = 0) {
-  let index = commandStart(tokens, start);
-  for (;;) {
-    const invocation = packageInvocation(tokens, index);
-    if (!invocation) return { index };
+  let command = commandStart(tokens, start);
+  while (command.script === undefined && command.index >= 0) {
+    const invocation = packageInvocation(tokens, command.index);
+    if (!invocation) break;
     if (invocation.script !== undefined) return invocation;
-    index = commandStart(tokens, invocation.index);
+    command = commandStart(tokens, invocation.index);
   }
+  return command;
 }
 
 function shellScriptInput(args) {
