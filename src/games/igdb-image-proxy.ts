@@ -7,8 +7,13 @@ import { IGDB_IMAGE_PATH, IGDB_IMAGE_UPSTREAM, parseIgdbImagePath } from "./igdb
 
 const cacheControl = "public, max-age=2592000, immutable";
 const compactCover = /^\/t_cover_small(?:_2x)?\//;
+const retryCooldownMs = 1_000;
 
-function imageError(status: 404 | 502) {
+// Share only retry admission across requests in this Worker isolate.
+let retryInFlight = false;
+let retryAfter = 0;
+
+function imageError(status: 404 | 502 | 503) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
@@ -80,11 +85,21 @@ export async function serveIgdbImage(
       () => null,
     );
   const deadline = AbortSignal.timeout(8_000);
-  const first = await fetchImage(deadline);
-  const upstream =
-    !first && deadline.aborted && !compactCover.test(image.suffix)
-      ? await fetchImage(AbortSignal.timeout(8_000))
-      : first;
+  let attempt = await fetchImage(deadline);
+  let retrySuppressed = false;
+  if (!attempt && deadline.aborted && !compactCover.test(image.suffix)) {
+    retrySuppressed = retryInFlight || Date.now() < retryAfter;
+    if (!retrySuppressed) {
+      retryInFlight = true;
+      try {
+        attempt = await fetchImage(AbortSignal.timeout(8_000));
+      } finally {
+        retryAfter = Date.now() + retryCooldownMs;
+        retryInFlight = false;
+      }
+    }
+  }
+  const upstream = attempt;
   const upstreamDuration = durationSince(upstreamStarted);
   const usable =
     upstream?.status === 200 &&
@@ -99,6 +114,7 @@ export async function serveIgdbImage(
   });
   if (!usable) {
     if (upstream?.body) waitUntil(upstream.body.cancel().catch(() => undefined));
+    if (retrySuppressed) return imageError(503);
     return unavailableImage(image.suffix, upstream?.status === 404 ? 404 : 502);
   }
 
