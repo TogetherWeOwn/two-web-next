@@ -2674,9 +2674,14 @@ CSP and robots policy with a fresh request ID and `Cache-Control: private, no-st
 It bypasses cookies, authorization, GPC, conditional and range requests,
 prefetches, and URLs or representations outside the exact HTML GET.
 
-For acceptance, build the candidate with `about_edge_build=true` (the
-`xfs-qualification.yml` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)). Deploy the artifact's `kit/_worker.js` with
-`assets/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
+For acceptance, run `make deps` and `npm --prefix web run build` on the exact
+candidate commit in an environment without Cloudflare deploy credentials.
+Load those credentials only for the verified deploy step.
+
+Use `web/.svelte-kit/cloudflare/_worker.js` as the entry point
+and `web/.svelte-kit/cloudflare/` as `ASSETS` in an isolated
+`ts-two-web-next-<key>-kit` Worker. Keep the adjacent
+`web/.svelte-kit/cloudflare-tmp/` modules available for bundling.
 Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
 route-family flags and data bindings. Deploy the bundled edge entry as
 `ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
