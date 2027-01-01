@@ -516,6 +516,12 @@ describe("wrangler guide env guard", () => {
     "bash -c 'cat -s' <<'D' | bash\nCOMMAND\nD",
     "cat <<'D' | sh -c 'cat -u' | bash\nCOMMAND\nD",
     "bash -c 'cat' <<< 'COMMAND' | bash",
+    "{ false && bash >/dev/null; bash; } <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
+    "{ true || bash >/dev/null; bash; } <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
+    "{ false && bash | cat >/dev/null; bash; } <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
+    "bash -c 'false && bash >out; bash' <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
+    "{ if false; then bash >out; fi; bash; } <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
+    "{ false && bash; bash; } <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
     "bash <<'OUT' | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
     "cat <<'OUT' | bash | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
     "bash <<'OUT' | cat | bash\ncat <<'IN'\nCOMMAND\nIN\nOUT",
@@ -821,6 +827,15 @@ describe("wrangler guide env guard", () => {
     [
       "repeated true",
       "pnpm --config.shell-mode=true --config.shell-mode=true exec 'wrangler deploy'",
+    ],
+    ["shell drains", "{ bash >out; bash; } <<'OUT' | bash\ncat <<'IN'\nwrangler deploy\nIN\nOUT"],
+    [
+      "shell pipeline drains",
+      "{ bash | cat >out; bash; } <<'OUT' | bash\ncat <<'IN'\nwrangler deploy\nIN\nOUT",
+    ],
+    [
+      "child shell drains",
+      "{ bash -c 'bash >out'; bash; } <<'OUT' | bash\ncat <<'IN'\nwrangler deploy\nIN\nOUT",
     ],
     ["nested data", "bash <<'OUT' | cat\ncat <<'IN'\nwrangler deploy\nIN\nOUT"],
     ["nested noexec", "bash <<'OUT' | bash -n\ncat <<'IN'\nwrangler deploy\nIN\nOUT"],

@@ -860,13 +860,16 @@ function tokenizeSegments(
               ? { stdin: STDIN_PATHS.has(args[args[0]?.value === "--" ? 1 : 0]?.value) }
               : shellScriptInput(args);
       if (input.stdin && stdin) {
-        // A group can forward several documents, including ones already read.
-        for (const source of Array.isArray(stdin) ? stdin : [stdin]) {
-          if (source.output) continue;
-          source.output = {};
-          currentGroup ??= { forwarded: [] };
+        // Cache each script once, but let alternative consumers forward its output.
+        // Only an unconditional foreground pipeline commits the drain below.
+        currentGroup = { drained: true, forwarded: [] };
+        const sources = Array.isArray(stdin) ? new Set(stdin) : [stdin];
+        for (const source of sources) {
+          if (!source.output) {
+            source.output = {};
+            scanShellInput(source, cmdLine, segs);
+          }
           currentGroup.forwarded.push(source.output);
-          scanShellInput(source, cmdLine, segs);
         }
       } else if (input.text) {
         // A literal child script can drain stdin or forward it to the outer pipeline.
