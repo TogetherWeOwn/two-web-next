@@ -301,6 +301,28 @@ describe("wrangler guide env guard", () => {
   );
 
   it.each([
+    [" ", " "],
+    ["  ", "  "],
+    ["   ", "   "],
+    [">   ", ">   "],
+    ["- ", "  "],
+    ["1. ", "   "],
+    ["> - ", ">   "],
+  ])("removes the fence indentation for %s", (opening, indent) => {
+    const audit = (command: string, extra = "") => {
+      const body = ["cat <<'D'", "hello", extra + "D", command].map((line) => indent + line);
+      return checkMarkdownText(
+        [opening + "~~~bash", ...body, indent + "~~~"].join("\n"),
+        "guide.md",
+      );
+    };
+    expect(audit("npx -p wrangler wrangler deploy").errors).toHaveLength(1);
+    expect(audit("wrangler deploy --env staging")).toEqual({ commandsChecked: 1, errors: [] });
+    expect(audit("echo wrangler deploy")).toEqual({ commandsChecked: 0, errors: [] });
+    expect(audit("wrangler deploy", " ")).toEqual({ commandsChecked: 0, errors: [] });
+  });
+
+  it.each([
     "source /dev/stdin <<'EOF'\nCOMMAND\nEOF",
     ". /dev/fd/0 <<'EOF'\nCOMMAND\nEOF",
     "bash -c 'source /dev/stdin' <<'EOF'\nCOMMAND\nEOF",
@@ -351,6 +373,9 @@ describe("wrangler guide env guard", () => {
     "if false; then\ncat\nelse\nbash -s\nfi <<< 'COMMAND'",
     "for x in a; do bash -s; done <<< 'COMMAND'",
     "until false; do bash -s; break; done <<< 'COMMAND'",
+    "{ false &&\n cat | cat -s; bash -s; } <<'D'\nCOMMAND\nD",
+    "{ true ||\n # skipped\n cat | cat | cat; bash -s; } <<< 'COMMAND'",
+    "{ false && cat |\n cat; bash -s; } <<< 'COMMAND'",
     "coproc COMMAND",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n$(bash -s)\nINNER",
     "cat <<'OUT' | cat <<INNER\nCOMMAND\nOUT\n`bash -s`\nINNER",
@@ -504,6 +529,9 @@ describe("wrangler guide env guard", () => {
     ["wrapped input exhausted", "{ command cat; bash -s; } <<< 'wrangler deploy'"],
     ["conditional data", "if true; then cat; fi <<< 'wrangler deploy'"],
     ["conditional override", "if true; then bash -s </dev/null; fi <<< 'wrangler deploy'"],
+    ["pipeline consumes input", "{ cat | cat -s; bash -s; } <<< 'wrangler deploy'"],
+    ["replacement pipeline input", "{ echo ok |\n bash -s; } <<< 'wrangler deploy'"],
+    ["standalone heredoc", "<<'D'\nwrangler deploy\nD\nbash -s"],
     ["syntax check stdin", "bash -n -s <<'EOF'\nnpx -p wrangler wrangler deploy\nEOF"],
     ["syntax check grouped", "bash -ns <<< 'wrangler deploy'"],
     ["syntax check string", "bash -nc 'wrangler deploy'"],

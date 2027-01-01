@@ -485,6 +485,8 @@ function extractSpans(text) {
         ch: m[2][0],
         len: m[2].length,
         bq: (m[1].match(/>/g) ?? []).length,
+        // List markers occupy the same columns as continuation-line spaces.
+        indent: m[1].replace(/^.*>[ \t]?/, "").length,
         start: i + 2,
         shell: SHELL_FENCE.test(line.slice(m[0].length).trim().split(/\s+/, 1)[0]),
         body: [],
@@ -498,7 +500,9 @@ function extractSpans(text) {
     } else if (fence) {
       let rest = line;
       for (let b = 0; b < fence.bq; b++) rest = rest.replace(/^[ \t]*>[ \t]?/, "");
-      fence.body.push(rest);
+      let offset = 0;
+      while (offset < fence.indent && rest[offset] === " ") offset++;
+      fence.body.push(rest.slice(offset));
       prose.push("");
     } else prose.push(line);
   });
@@ -534,7 +538,7 @@ function tokenizeSegments(
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
   let arithmeticDepth = 0;
-  let previousSeparator,
+  let conditionalPipeline = false,
     group = null,
     toks = [],
     line = startLine,
@@ -603,17 +607,16 @@ function tokenizeSegments(
         stdin &&
         stdin === inheritedInput &&
         !parentGroup?.conditional &&
-        previousSeparator !== "&&" &&
-        previousSeparator !== "||" &&
+        !conditionalPipeline &&
         separator !== "&"
       ) {
         if (parentGroup) parentGroup.drained = true;
         inheritedInput = null;
       }
+      // && and || govern the entire following pipeline, including its last consumer.
+      conditionalPipeline = separator === "&&" || separator === "||";
       stdin = inheritedInput;
     }
-    // Blank lines and comments do not terminate a conditional command list.
-    if (separator !== "\n" || toks.length || currentGroup) previousSeparator = separator;
     expansionInput = stdin;
     toks = [];
     hereDocOperator = delimiterDoc = null;
@@ -695,7 +698,17 @@ function tokenizeSegments(
     if (raw === ")" && arithmeticDepth) arithmeticDepth--;
     if (arithmeticDepth && REDIR_RE.test(raw)) continue;
     if (raw === "\n" || SEP_RE.test(raw)) {
-      flush(raw);
+      // Empty continuation lines must not reset the pipe input or its condition.
+      if (
+        raw !== "\n" ||
+        toks.length ||
+        group ||
+        redirection ||
+        stdin !== expansionInput ||
+        hereString ||
+        hereDocOperator
+      )
+        flush(raw);
       if (raw === "\n") {
         line++;
         consumeHereDocs();
