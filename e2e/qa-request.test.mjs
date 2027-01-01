@@ -641,3 +641,43 @@ for (const contaminated of sweepFixtures) {
     }
   });
 }
+
+test("local sweep redacts a contaminated artifact path", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "scrub-path-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, `report-${CANARY}.txt`);
+  writeFileSync(path, CANARY);
+  const { run, output } = sweepWithOutput(CANARY, root);
+  assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /removed <redacted> \(file\)/);
+  assert.equal(output, "swept=true\n");
+  assert.ok(!existsSync(path));
+});
+
+test("local sweep redacts the archive member name in its diagnostic", () => {
+  // The outer file scan sees names in ZIP headers. Exercise the member scan
+  // directly so the whole-file match cannot mask a diagnostic regression.
+  const run = spawnSync(
+    "python3",
+    [
+      "-c",
+      `
+import io, os, runpy, sys, zipfile
+token = os.environ["QA_AUTH_TOKEN"]
+data = io.BytesIO()
+with zipfile.ZipFile(data, "w") as archive:
+    archive.writestr("traces/" + token + ".txt", token)
+print(runpy.run_path(sys.argv[1])["zip_hit"](data.getvalue(), token.encode(), 0))
+`,
+      SCRUB,
+    ],
+    {
+      env: { PATH: process.env.PATH, QA_AUTH_TOKEN: CANARY },
+      encoding: "utf8",
+    },
+  );
+  assert.ok(!run.stdout.includes(CANARY) && !run.stderr.includes(CANARY), "token printed");
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout.trim(), "<redacted>");
+});
