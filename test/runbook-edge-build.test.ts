@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
-const about = runbook.split("## About edge cache\n")[1]!.split("\n## ")[0];
+const about = runbook.split("## About edge cache\n")[1]!.split("\n## ")[0]!;
 const aboutText = about.replace(/\s+/g, " ");
 
 function kitBuildPaths(config: string) {
