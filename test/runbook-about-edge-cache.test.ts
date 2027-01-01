@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
