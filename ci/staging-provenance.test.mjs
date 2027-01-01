@@ -746,13 +746,23 @@ test("a passing journey ledger cannot replace the after identity in staging evid
     writeFileSync(
       join(cwd, "test-results/staging-journeys.json"),
       JSON.stringify({
+        stats: { expected: 1, skipped: 0, unexpected: 0, flaky: 0 },
+        config: { projects: [{ id: "chromium", name: "chromium", repeatEach: 1 }] },
         suites: [
           {
             specs: [
               {
+                id: "fixture",
                 file: "e2e/staging/fixture.spec.ts",
                 title: "synthetic journey",
-                tests: [{ projectName: "chromium", status: "expected", results: [] }],
+                tests: [
+                  {
+                    projectId: "chromium",
+                    projectName: "chromium",
+                    status: "expected",
+                    results: [],
+                  },
+                ],
               },
             ],
           },

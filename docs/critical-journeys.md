@@ -229,18 +229,22 @@ fail closed without a Discord write. The admin journey never publishes, so it
 enqueues nothing at all, and the featured journey is a plain Postgres write
 with no queue or Discord path.
 
-Journey accounting: Playwright exits 0 when every journey skips, so an
-all-skipped run looks green unless something counts outcomes. The staging
-config also writes a JSON report (`test-results/staging-journeys.json`), and a
-follow-up step (`node ci/check-staging-journeys.mjs`, logic in
-`e2e/staging/journey-ledger.mjs`) ledgers every journey as passed, failed or
-skipped with its reason, appends that table to the step summary, and uploads
-the ledger as an artifact (on a green run, or after the token scrub finished
-the whole tree; never the raw report). When nothing passed — all skipped, or no journeys
-recorded at all — the gate fails loud (exit 2) with every skipped journey and
-its reason named. Never add a quiet `test.skip` precondition for an empty
-staging fixture without a reason string: the ledger surfaces that reason as
-the failure evidence.
+Playwright exits 0 when every journey skips. For local journey accounting,
+`node ci/check-staging-journeys.mjs` reads a Playwright JSON report and writes
+two derived receipts. The default input is `test-results/staging-journeys.json`
+and the default outputs are `test-results/staging-journey-ledger.json` and
+`test-results/staging-journey-ledger.md`. The CLI appends the Markdown to
+`GITHUB_STEP_SUMMARY` when configured. It leaves the input report in place.
+No current workflow uploads these receipts or the raw report. The CLI exits 2
+for an all-skipped or empty report and includes the reason for every skipped
+journey. Give any `test.skip` precondition for an empty fixture a reason string
+so the ledger can show it.
+
+Keep the Playwright JSON report intact. The staging ledger checks the selected
+run's status totals against `stats` and uses `config.projects`, spec IDs and
+project IDs to check each project's `repeatEach` limit. A filtered run can
+omit projects. If the ledger cannot verify the counts or identities, it
+retains the reported rows for diagnosis and exits 2 with `report_invalid_shape`.
 
 Ledger statuses map Playwright report statuses one to one. `expected`
 becomes `passed` with no reason. A flaky row preserves the
@@ -284,7 +288,10 @@ The staging config sets `retries: 0` (`playwright.staging.config.ts`), so a
 report from this config cannot legitimately contain `flaky`. A flaky row fails
 closed. Check for a `--retries` override or a report produced by another config;
 verify that provenance rather than trusting the row as a pass. Its first-attempt reason is a bounded, single-line
-summary in the derived ledger; it is not the raw Playwright report. In the removed `e2e-staging.yml` workflow, the failure-only upload was gated on
+summary in the derived ledger. Receipts, the optional step summary, and CLI
+diagnostics contain derived evidence. Keep raw reports, traces, and HTML local.
+
+In the removed `e2e-staging.yml` workflow, the failure-only upload was gated on
 the existing QA-token scrub completing across `test-results/`,
 `playwright-report/` and `staging-identity/`; a failed or incomplete scrub
 uploaded nothing. Both the separate ledger artifact and the
@@ -305,9 +312,9 @@ commit that failed these journeys.
 ### Diagnostic receipt contract
 
 `node ci/check-staging-journeys.mjs --help` discovers this single contract.
-Regenerate receipts from local fixtures/reports only; the CLI never starts a
-browser, socket, subprocess, retry or deploy. One hermetic check exercises the
-library and CLI, including a child-process external-effect tripwire:
+Regenerate receipts from local fixtures or reports. The hermetic check exercises
+the library and CLI, including a child-process external-effect tripwire. The
+required CI Test job runs this command on shard 1.
 
 ```sh
 node --test e2e/staging/journey-ledger.test.mjs e2e/staging/journey-receipt.test.mjs

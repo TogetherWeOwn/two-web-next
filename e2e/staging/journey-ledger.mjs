@@ -209,11 +209,57 @@ function collectTests(suites, out, addDiagnostic, maxJourneys, parents = []) {
           addDiagnostic("report_too_large");
           return;
         }
-        out.push({ file, title, test, path });
+        out.push({ file, title, test, path, spec });
       }
     }
     collectTests(collection(suite, "suites", addDiagnostic), out, addDiagnostic, maxJourneys, path);
   }
+}
+
+function inconsistentReport({ stats, config }, rows, counts) {
+  // Playwright's stats describe the selected run, even for grep, shards and project filters.
+  if (
+    !isRecord(stats) ||
+    stats.expected !== counts.passed ||
+    stats.skipped !== counts.skipped ||
+    stats.flaky !== counts.flaky ||
+    stats.unexpected !== counts.failed - counts.flaky
+  ) {
+    return true;
+  }
+
+  if (!Array.isArray(config?.projects) || !config.projects.length) return true;
+  const projects = new Map();
+  for (const project of config.projects) {
+    if (
+      typeof project?.id !== "string" ||
+      typeof project.name !== "string" ||
+      (project.id === "" && project.name !== "") ||
+      projects.has(project.id) ||
+      !Number.isSafeInteger(project.repeatEach) ||
+      project.repeatEach < 1
+    ) {
+      return true;
+    }
+    projects.set(project.id, project);
+  }
+
+  const seen = new Map();
+  const specsById = new Map();
+  for (const { spec, file, title, path, test } of rows) {
+    const project = projects.get(test.projectId);
+    if (!project || typeof spec.id !== "string" || !spec.id.trim()) return true;
+    if (project.name !== test.projectName) return true;
+
+    // Repeats can be merged into one spec or serialized with separate IDs.
+    const key = JSON.stringify([file, path, title, test.projectId]);
+    const count = (seen.get(key) ?? 0) + 1;
+    if (count > project.repeatEach) return true;
+    seen.set(key, count);
+    if (specsById.has(spec.id) && specsById.get(spec.id) !== spec) return true;
+    specsById.set(spec.id, spec);
+  }
+  return false;
 }
 
 function safeProvenance(provenance = {}) {
@@ -320,6 +366,16 @@ export function summarizeJourneys(
     skipped: journeys.filter((j) => j.status === "skipped").length,
     flaky: journeys.filter((j) => j.status === "flaky").length,
   };
+
+  if (
+    reportKind === "staging" &&
+    !boundError &&
+    isRecord(report) &&
+    !diagnosticCounts.has("report_too_large") &&
+    inconsistentReport(report, flat, counts)
+  ) {
+    addDiagnostic("report_invalid_shape");
+  }
 
   const diagnostics = [...diagnosticCounts]
     .sort(([a], [b]) => a.localeCompare(b))
