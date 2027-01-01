@@ -367,27 +367,32 @@ function splitEnvString(text) {
 
 function commandStart(tokens, start = 0) {
   let index = start;
+  let coproc = false;
+  let inPrefixes = true;
   while (tokens[index]) {
     const token = tokens[index];
     if (SHELL_PREFIX.test(token.raw)) {
+      if (inPrefixes && token.raw === "coproc") coproc = true;
       index++;
       continue;
     }
 
     if (token.value === "builtin") {
+      inPrefixes = false;
       index++;
       if (tokens[index]?.value === "--") index++;
       if (![".", "source", "eval", "command", "exec", "builtin"].includes(tokens[index]?.value))
-        return { index: -1 };
+        return { index: -1, coproc };
       continue;
     }
     const wrapper = token.value.split("/").at(-1);
-    if (!WRAPPER_OPTIONS.has(wrapper)) return { index };
+    if (!WRAPPER_OPTIONS.has(wrapper)) return { index, coproc };
+    if (wrapper !== "time") inPrefixes = false;
     const options = WRAPPER_OPTIONS.get(wrapper).split(" ");
     index++;
     while (tokens[index]?.value.startsWith("-")) {
       const option = tokens[index].value;
-      if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return { index: -1 };
+      if (wrapper === "command" && /^-[pvV]*[vV][pvV]*$/.test(option)) return { index: -1, coproc };
       const split = wrapper === "env" && /^(?:-[iv]*S|--split-string(?:=|$))/.exec(option);
       if (split) {
         const separate = option === "--split-string" || /^-[iv]*S$/.test(option);
@@ -395,7 +400,7 @@ function commandStart(tokens, start = 0) {
           ? tokens[index + 1]?.scriptValue
           : tokens[index].scriptValue.slice(split[0].length);
         const words = splitEnvString(text);
-        if (!words) return { index: -1 };
+        if (!words) return { index: -1, coproc };
         tokens.splice(index, separate ? 2 : 1, ...words);
         continue;
       }
@@ -408,16 +413,16 @@ function commandStart(tokens, start = 0) {
     if (wrapper === "env") {
       while (tokens[index] && /^[^=]+=/.test(tokens[index].value)) index++;
     }
-    if (wrapper === "corepack" && !packageInvocation(tokens, index)) return { index: -1 };
+    if (wrapper === "corepack" && !packageInvocation(tokens, index)) return { index: -1, coproc };
     if (wrapper === "timeout") index++;
     if (wrapper === "flock") {
       index++; // Lock file or directory.
       if (tokens[index]?.value === "-c" || tokens[index]?.value === "--command") {
-        return { index, script: tokens[index + 1]?.scriptValue ?? "" };
+        return { index, script: tokens[index + 1]?.scriptValue ?? "", coproc };
       }
     }
   }
-  return { index: -1 };
+  return { index: -1, coproc };
 }
 
 function pnpmShellMode(options) {
@@ -632,13 +637,14 @@ function packageInvocation(tokens, start) {
 
 function resolveInvocation(tokens, start = 0) {
   let command = commandStart(tokens, start);
+  const coproc = command.coproc;
   while (command.script === undefined && command.index >= 0) {
     const invocation = packageInvocation(tokens, command.index);
     if (!invocation) break;
-    if (invocation.script !== undefined) return invocation;
+    if (invocation.script !== undefined) return { ...invocation, coproc };
     command = commandStart(tokens, invocation.index);
   }
-  return command;
+  return { ...command, coproc };
 }
 
 function shellScriptInput(args) {
@@ -1126,7 +1132,9 @@ function tokenizeSegments(
   };
   const flush = (separator) => {
     finishRedirection();
-    const { index, script } = group ? { index: -1, script: group.text } : resolveInvocation(toks);
+    const { index, script, coproc } = group
+      ? { index: -1, script: group.text, coproc: false }
+      : resolveInvocation(toks);
     let currentGroup = group;
     group = null;
     const entry = toks[index];
@@ -1163,9 +1171,7 @@ function tokenizeSegments(
       segs.push({ line: cmdLine, tokens: toks.slice(index) });
     }
     const copiesInput = command === "cat" && catCopiesStdin(toks.slice(index + 1));
-    const isolatedOutput =
-      currentGroup?.isolated ||
-      (index > 0 && toks.slice(0, index).some(({ raw }) => raw === "coproc"));
+    const isolatedOutput = currentGroup?.isolated || coproc;
     const output = isolatedOutput
       ? null
       : (currentGroup?.forwarded ?? (copiesInput ? stdin : null));

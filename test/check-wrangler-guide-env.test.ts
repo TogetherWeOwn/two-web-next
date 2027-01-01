@@ -1232,6 +1232,10 @@ describe("wrangler guide env guard", () => {
       "named coprocess with attached heredoc",
       "coproc worker { bash -s; } <<'D'\nwrangler deploy --config tail/wrangler.jsonc\nD",
     ],
+    [
+      "env -u coproc operand before piped cat",
+      "env -u coproc cat <<< 'wrangler deploy --config tail/wrangler.jsonc' | bash",
+    ],
   ])("checks named Bash coprocess bodies (%s)", (_, command) => {
     const missing = checkMarkdownText(`~~~bash\n${command}\n~~~`, "guide.md");
     expect(missing.commandsChecked).toBe(1);
