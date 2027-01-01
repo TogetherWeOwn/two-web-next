@@ -633,6 +633,7 @@ function tokenizeSegments(
       const bodyEnd = skipHereDoc(text, re, doc);
       line += nl(text.slice(start, re.lastIndex));
       let body = text.slice(start, bodyEnd);
+      if (doc.stripTabs) body = body.replace(/^\t+/gm, "");
       if (expand) {
         const { segments, remainder } = expandCommandSubstitutions(body, firstLine, input);
         segs.push(...segments);
