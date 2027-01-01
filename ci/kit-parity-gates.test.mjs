@@ -22,6 +22,7 @@ import {
   memberBoardStatus,
   parseManifestEntries,
   pathsMatchStructurally,
+  readShippedManifest,
   runGate,
   runUnitMode,
   scrubSecrets,
@@ -207,11 +208,67 @@ test("pair validation trims empty strings to unit mode", () => {
   );
 });
 
-test("expected marker follows the shipped manifest, not a hard-coded kit", () => {
-  assert.equal(expectedMarkerFor('path: "/events/past", enabled: false', "/events/past"), null);
-  assert.equal(expectedMarkerFor('path: "/events/past", enabled: true', "/events/past"), "kit");
-  assert.equal(expectedMarkerFor('path: "/events/past", enabled: true', "/up"), null);
-  assert.throws(() => expectedMarkerFor("no manifest here", "/events/past"), /cannot derive/);
+test("expected marker follows GET ownership even when a write shares the path", () => {
+  const read = '{ method: "GET", path: "/events/past", enabled: false }';
+  const write = '{ method: "POST", path: "/events/past", enabled: true }';
+  assert.equal(expectedMarkerFor(`${write}, ${read}`, "/events/past"), null);
+  assert.equal(expectedMarkerFor(read.replace("false", "true"), "/events/past"), "kit");
+  assert.equal(expectedMarkerFor(read, "/up"), null);
+  assert.throws(() => expectedMarkerFor(write, "/events/past"), /cannot derive/);
+});
+
+test("a Hotzones refusal route cannot supply the joins parity marker", () => {
+  const manifest = readShippedManifest();
+  assert.equal(expectedMarkerFor(manifest, "/hotzones/joins?season=2026"), "kit");
+  assert.throws(
+    () =>
+      expectedMarkerFor(
+        manifest.filter(({ path }) => path !== "/hotzones/joins"),
+        "/hotzones/joins",
+      ),
+    /cannot derive \/hotzones\/joins owner/,
+  );
+  assert.equal(expectedMarkerFor(manifest, "/admin/join-attempts/999999"), "kit");
+});
+
+test("pins the shipped parity ownership inventory including the administrator redirects", () => {
+  const reads = [
+    "/",
+    "/events/past",
+    "/events",
+    "/about",
+    "/privacy",
+    "/rules",
+    "/terms",
+    "/faq",
+    "/join",
+    "/admin",
+    "/admin/featured",
+    "/admin/featured/new",
+    "/admin/featured/:id",
+    "/admin/activity-log",
+    "/admin/events",
+    "/admin/events/new",
+    "/admin/events/create",
+    "/admin/events/:key",
+    "/admin/events/:key/edit",
+    "/admin/join-attempts",
+    "/admin/join-attempts/:id",
+    "/auth/recover",
+    "/profile",
+    "/members/:user",
+    "/hotzones",
+    "/hotzones/joins",
+    "/hotzones/voice",
+    "/hotzones/games",
+    "/hotzones/:signal",
+    "/leaderboards/members",
+    "/e/:key",
+  ];
+  assert.deepEqual(
+    readShippedManifest().map(({ method, path, enabled }) => ({ method, path, enabled })),
+    reads.map((path) => ({ method: "GET", path, enabled: true })),
+  );
 });
 
 test("expected marker derives the join owner from its own entry", () => {
@@ -286,14 +343,44 @@ test("ledger verdicts never report a quiet green", () => {
   assert.equal(summarizeLedger([{ name: "a", status: "passed", reason: null }]).verdict, "pass");
 });
 
-test("unit gate passes on the shipped manifest (no network)", async () => {
+test("unit gate reports the shipped routes without a parity journey (no network)", async () => {
   const lines = [];
   const code = await runGate({
     env: {},
     stdout: { write: (text) => void lines.push(text) },
   });
-  assert.equal(code, 0, `expected exit 0, got ${code}\n${lines.join("")}`);
-  assert.ok(lines.some((line) => line.includes("mutant") || line.includes("Kit parity ledger")));
+  const output = lines.join("");
+  assert.equal(code, 1, output);
+  assert.match(output, /\[passed\] unit: good fixture passes/);
+  const expectedGaps = [
+    "member RSVP going/withdraw (/e/:key)",
+    "moderator publish/cancel (/admin/events)",
+    "member profile edit (/profile)",
+    ...[
+      "/privacy",
+      "/rules",
+      "/terms",
+      "/admin",
+      "/admin/featured",
+      "/admin/featured/new",
+      "/admin/featured/:id",
+      "/admin/activity-log",
+      "/hotzones/:signal",
+    ].map((path) => `uncovered Kit-native route (GET ${path})`),
+  ];
+  assert.equal((output.match(/^ - \[failed\] /gm) ?? []).length, expectedGaps.length, output);
+  assert.deepEqual(
+    [
+      ...output.matchAll(
+        /^ - \[failed\] parity: (.+?) — .*no executed parity journey covers it$/gm,
+      ),
+    ].map(([, name]) => name),
+    expectedGaps,
+  );
+  assert.equal(
+    readShippedManifest().some(({ path }) => path === "/admin/attendance"),
+    false,
+  );
 });
 
 test("login journey ownership derives from the manifest", () => {
@@ -320,6 +407,7 @@ test("manifest lookup is method-aware, order-independent, and fail-closed", () =
   assert.equal(isManifestEnabled(mixedMethods, "/e/:key"), true);
   const reordered = `{ method: "GET", enabled: true, path: "/profile" }`;
   assert.equal(isManifestEnabled(reordered, "/profile", "GET"), true);
+  assert.throws(() => parseManifestEntries("UNKNOWN_ROUTE,"), /cannot parse ROUTE_MANIFEST/);
   assert.throws(
     () => isManifestEnabled(`{ method: "GET", path: "/profile" }`, "/profile", "GET"),
     /cannot parse ROUTE_MANIFEST/,
@@ -1303,6 +1391,40 @@ test("the Kit report accounts for 101 journeys without raising the staging cap",
   for (const ledger of [summarizeJourneys(report(101)), summarizeJourneys(report(201), kind)]) {
     assert.equal(ledger.verdict, "fail");
     assert.equal(ledger.diagnostics[0]?.code, "report_too_large");
+  }
+});
+
+test("preview Game Picker rejects a response from the wrong renderer", () => {
+  const page =
+    '<link rel="canonical" href="https://kit.invalid.workers.dev/tools/game-picker">' +
+    '<a class="skip-link" href="#main">Skip</a><nav aria-label="Primary"></nav>' +
+    '<main id="main"><h1>Game Picker</h1><input name="platforms"></main>';
+  for (const [marker, verdict] of [
+    ["kit", "passed"],
+    [null, "failed"],
+  ]) {
+    const { status, output } = runScript({
+      env: {
+        KIT_PREVIEW_URL: "https://kit.invalid.workers.dev/",
+        HONO_PREVIEW_URL: "https://hono.invalid.workers.dev/",
+      },
+      stub: `
+globalThis.fetch = async (input) => {
+  const url = new URL(input);
+  if (url.hostname !== "kit.invalid.workers.dev" || url.pathname !== "/tools/game-picker")
+    return new Response(null, { status: 404 });
+  const headers = { "content-type": "text/html", "cache-control": "no-store" };
+  const marker = ${JSON.stringify(marker)};
+  if (marker) headers["x-two-renderer"] = marker;
+  return new Response(${JSON.stringify(page)}, { headers });
+};
+`,
+    });
+    assert.equal(status, 1, output); // Other routes intentionally receive 404s.
+    assert.ok(output.includes(`[${verdict}] preview Kit /tools/game-picker: contract`), output);
+    assert.ok(output.includes("[passed] preview Hono /tools/game-picker: no Kit marker"), output);
+    if (!marker)
+      assert.match(output, /preview Kit \/tools\/game-picker: renderer marker null !== "kit"/);
   }
 });
 
