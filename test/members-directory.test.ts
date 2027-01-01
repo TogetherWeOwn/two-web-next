@@ -328,6 +328,20 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
       return { rows: [{ ...row, hides_revision: "1" }] };
     });
 
+    const stableBot = drizzle(async (statement) => ({
+      rows: [
+        {
+          ...row,
+          hides_revision: "1",
+          ...(statement.includes("hidden.member_id") ? { member_id: null } : {}),
+        },
+      ],
+    }));
+    const before = await visit(stableBot, "?q=Avery");
+    expect(before.status).toBe(200);
+    expect(before.html).toContain(`href="/members/${id(2)}"`);
+    expect(before.logged).toEqual([id(2)]);
+
     const pending = visit(bot, "?q=Avery");
     try {
       expect(
@@ -348,9 +362,14 @@ describe.skipIf(!process.env.DATABASE_URL)("member list read (real Postgres)", (
     expect(refused.html).not.toContain("Avery");
     expect(refused.logged).toEqual([]);
 
-    const fresh = await visit(bot, "?q=Avery");
+    const fresh = await visit(stableBot, "?q=Avery");
     expect(fresh.status).toBe(200);
     expect(fresh.html).not.toContain(`href="/members/${id(2)}"`);
     expect(fresh.logged).toEqual([]);
+
+    const visible = await visit(stableBot, "?q=rowan");
+    expect(visible.status).toBe(200);
+    expect(visible.html).toContain(`href="/members/${id(1)}"`);
+    expect(visible.logged).toEqual([id(1)]);
   });
 });

@@ -84,7 +84,7 @@ hide the member. The bot hides members who chose it in Discord, opted out of
 analytics or were hidden by staff. `loadHiddenMembers` reads that list first.
 While it is unknown, the page answers 503 and reads no member. `users.member` is
 server membership at the last sign-in, so a member who has left stays listed
-until the account is removed.
+until their record is updated.
 
 ## QA lane ordering
 

@@ -25,6 +25,7 @@ export type NonSensitiveRead =
   | "going-counts"
   | "roster-count"
   | "directory-count"
+  | "directory-confirm-visible"
   | "search-widget"
   | "timeouts";
 type ReadPermit = {
