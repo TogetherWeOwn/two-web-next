@@ -30,7 +30,7 @@ const STDIN_PATHS = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 const WRAPPER_OPTIONS = new Map([
   [
     "sudo",
-    "-u --user -g --group -h --host -p --prompt -r --role -t --type -C --close-from -R --chroot -D --chdir",
+    "-u --user -g --group -h --host -p --prompt -r --role -t --type -C --close-from -R --chroot -D --chdir -T --command-timeout",
   ],
   ["env", "-u --unset -C --chdir -P --path -a --argv0"],
   [
@@ -50,6 +50,7 @@ const WRAPPER_OPTIONS = new Map([
 // Once a value-taking flag appears, any remaining characters are its operand.
 const WRAPPER_FLAG_PREFIXES = new Map([
   ["env", /^-[iv]+$/],
+  ["exec", /^-[cl]+$/],
   ["flock", /^-[sxunoF]+$/],
   ["sudo", /^-[AbBEHikKnNPSs]+$/],
   ["xargs", /^-[0oprtx]+$/],
@@ -231,17 +232,37 @@ function packageInvocation(tokens, start) {
       };
     return { index };
   }
-  if (runner === "npm" && tokens[index]?.value === "exec") index++;
-  else if (runner !== "npx") return undefined;
-  while (tokens[index]?.value.startsWith("-")) {
+  if (runner !== "npm" && runner !== "npx") return undefined;
+  // npm accepts the same configuration options before and after exec. Defer
+  // interpreting --call until we know this is an executable invocation.
+  let needsExec = runner === "npm";
+  let pendingCall;
+  while (tokens[index]) {
     const option = tokens[index];
-    if (option.value === "--") return { index: index + 1 };
+    if (!option.value.startsWith("-")) {
+      if (!needsExec) break;
+      if (option.value !== "exec" && option.value !== "x") return undefined;
+      needsExec = false;
+      index++;
+      continue;
+    }
+    if (option.value === "--") {
+      index++;
+      if (needsExec) {
+        if (!["exec", "x"].includes(tokens[index]?.value)) return undefined;
+        needsExec = false;
+        index++;
+      }
+      break;
+    }
     const call = /^(?:-c|--call)(=|$)/.exec(option.value);
     if (call) {
       const script = call[1]
         ? option.scriptValue.slice(call[0].length)
         : (tokens[index + 1]?.scriptValue ?? "");
-      return { index, script };
+      pendingCall = { index, script };
+      index += call[1] ? 1 : 2;
+      continue;
     }
     const key = option.value.replace(/^--?/, "");
     const next = tokens[index + 1]?.value;
@@ -259,7 +280,8 @@ function packageInvocation(tokens, start) {
       (next === "true" || next === "false" || (key === "color" && next === "always"));
     index += hasValue && (!isSwitch || hasBooleanValue) ? 2 : 1;
   }
-  return { index };
+  if (needsExec) return undefined;
+  return pendingCall ?? { index };
 }
 
 function resolveInvocation(tokens, start = 0) {
