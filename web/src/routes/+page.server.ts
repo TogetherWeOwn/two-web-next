@@ -21,7 +21,13 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies, setH
   const session = homeSessionFor(locals);
   if (!locals.homePanels) throw new Error("Home panels were not prepared");
   const { counts, countsSnapshot, homeUpcoming, featured, live } = locals.homePanels;
-  const voice = await voiceView(live, session?.member === true, () => dbFor({ env }));
+  const voice = await voiceView(
+    live,
+    session?.member === true,
+    () => dbFor({ env }),
+    undefined,
+    env,
+  );
   const eventKeys = homeUpcoming.items.flatMap((event) =>
     event.source === "canonical" ? [event.eventKey] : [],
   );

@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import postgres from "postgres";
+import {
+  PROFILE_MIN_FILL_MS,
+  PROFILE_SAVE_TESTID,
+} from "../../../src/islands/contracts-member-profile.ts";
 import { createPostgresSessionStore } from "../../../src/sessions.ts";
-import { botFeed, feedRequest, GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
+import { GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
 import { createMemberDataFixture } from "../../../test/helpers/member-data-db.ts";
 import {
-  cookieFor,
   env,
   EVENT_KEY,
   MEMBER,
@@ -15,36 +18,13 @@ import {
   seed,
   SUBJECT,
 } from "../../../test/helpers/member-data.ts";
+import { signIn, startBot } from "./live-fixture.mjs";
 import { driveOfflineWorker } from "./offline-worker.mjs";
 
 const [output] = process.argv.slice(2);
 assert.ok(output, "Usage: visit-live.mjs NEW_DIRECTORY");
 assert.ok(process.env.DATABASE_URL, "Set DATABASE_URL to a disposable test database");
 const DOWN = "Voice numbers are not available right now.";
-
-/** Posts the whole picture after each change, like the real bot, and also every two seconds. */
-function startBot(origin) {
-  let picture = botFeed({ guild_id: GUILD });
-  let connected = true;
-  const post = async () => {
-    if (!connected) return;
-    // The Worker is away during a restart. The next post repairs it.
-    await fetch(feedRequest({ ...picture, seq: Date.now() }, { origin })).catch(() => {});
-  };
-  const heartbeat = setInterval(post, 2_000);
-  return {
-    async change(edit) {
-      picture = structuredClone(picture);
-      edit(picture);
-      await post();
-    },
-    connect(value) {
-      connected = value;
-      return post();
-    },
-    stop: () => clearInterval(heartbeat),
-  };
-}
 
 const setVoice = (people) => (picture) => {
   const [room, hidden] = picture.voice.rooms;
@@ -53,15 +33,6 @@ const setVoice = (people) => (picture) => {
   picture.voice.total_in_voice = people.length;
 };
 const others = ["900000000000000301", "900000000000000302", "900000000000000303"];
-
-async function signIn(open, sessions, actor) {
-  const context = await open();
-  const [name, value] = (await cookieFor(sessions, actor)).split(/=(.*)/s);
-  await context.addCookies([
-    { name, value, domain: "127.0.0.1", path: "/", secure: true, httpOnly: true },
-  ]);
-  return context.newPage();
-}
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
 const url = new URL(process.env.DATABASE_URL);
@@ -87,7 +58,11 @@ try {
       BOT_KEY_ID: KEY.id,
       BOT_SHARED_SECRET: KEY.secret,
     },
-    writes: [`PUT /events/${EVENT_KEY}/rsvp`, `DELETE /events/${EVENT_KEY}/rsvp`],
+    writes: [
+      `PUT /events/${EVENT_KEY}/rsvp`,
+      `DELETE /events/${EVENT_KEY}/rsvp`,
+      `PATCH /members/${SUBJECT.userId}`,
+    ],
     // The restart and the offline spell break requests on purpose, and avatars come from Discord.
     expected: (problem) => /ERR_(CONNECTION|INTERNET|EMPTY)|discord(app)?\.com/.test(problem),
     async drive({ origin, open: openFrom, capture, restart }) {
@@ -139,13 +114,53 @@ try {
           () => expect(rooms).toContainText("7 people"),
         );
         await expect(hero).toContainText("7 of us are in voice right now.");
-        // Neither the page nor the update it fetched says who they are.
+        // The bot has not said who is hidden, so neither the page nor its update says who they are.
         for (const html of [await (await update).text(), await member.content()])
           for (const person of [SUBJECT, MODERATOR])
             for (const part of [person.username, person.userId])
               assert.ok(!html.includes(part), "Nobody in voice is named");
         await expect(member.locator(".directory-avatar")).toHaveCount(0);
         await capture(member, "member-live");
+
+        // Once the bot can tell who is hidden, it names those with a site profile. MODERATOR has none.
+        await bot.change((picture) => (picture.hidden_ids = []));
+        await expect(rooms).toContainText(SUBJECT.username);
+        await expect(rooms).toContainText("7 people");
+        const named = await member.content();
+        for (const part of [MODERATOR.username, MODERATOR.userId])
+          assert.ok(!named.includes(part), "Nobody without a profile is named");
+        const logged =
+          await client`SELECT DISTINCT subject_user_ids AS ids FROM member_data_access_logs
+          WHERE viewer_discord_id = ${MEMBER.userId} AND route = 'home'`;
+        assert.deepEqual(
+          logged.map(({ ids }) => ids),
+          [[SUBJECT.userId]],
+          "The access log lists only who was named",
+        );
+        await expect(hero).not.toContainText(SUBJECT.username);
+        await capture(member, "member-names");
+        await measure(
+          "someone in voice hides -> member's page",
+          () => bot.change((picture) => picture.hidden_ids.push(SUBJECT.userId)),
+          () => expect(rooms).not.toContainText(SUBJECT.username),
+        );
+        await expect(rooms).toContainText("7 people");
+
+        // The bot is not told of a choice made on the site here, so only the save can reach the page.
+        await bot.change((picture) => (picture.hidden_ids = []));
+        await expect(rooms).toContainText(SUBJECT.username);
+        const profile = await signIn(open, sessions, SUBJECT);
+        await profile.goto(`/members/${SUBJECT.userId}`);
+        await profile.getByRole("checkbox", { name: /Hide me from/ }).check();
+        await delay(PROFILE_MIN_FILL_MS);
+        await measure(
+          "someone in voice hides on the site -> member's page",
+          () => profile.getByTestId(PROFILE_SAVE_TESTID).click(),
+          () => expect(rooms).not.toContainText(SUBJECT.username),
+        );
+        await expect(rooms).toContainText("7 people");
+        await profile.close();
+        await client`UPDATE profiles SET leaderboard_opt_out = false`;
 
         await measure(
           "Discord event created -> visitor's page",
@@ -166,6 +181,25 @@ try {
             }),
           () => expect(guest.locator('[data-live="home-events"]')).toContainText("Synthetic Night"),
         );
+
+        // An event that ends takes its voice rooms, and the names in them, off a page left open.
+        const ending = await member.context().newPage();
+        await bot.change((picture) => (picture.voice.rooms[0].event_key = EVENT_KEY));
+        await ending.goto(`/e/${EVENT_KEY}`);
+        const endingRooms = ending.locator('[data-live="event-voice"]');
+        await expect(endingRooms).toContainText(SUBJECT.username);
+        const moveEvent = (years) =>
+          client`UPDATE events SET starts_at = starts_at + ${`${years} years`}::interval,
+            ends_at = ends_at + ${`${years} years`}::interval WHERE event_key = ${EVENT_KEY}`;
+        await moveEvent(-90);
+        await bot.change((picture) => (picture.counts.online = 22));
+        await expect(endingRooms).toBeEmpty(PACED);
+        await ending.close();
+        await moveEvent(90);
+        await bot.change((picture) => {
+          delete picture.voice.rooms[0].event_key;
+          picture.counts.online = 21;
+        });
 
         const eventPage = await signIn(open, sessions, MODERATOR);
         await eventPage.goto(`/e/${EVENT_KEY}`);

@@ -1,9 +1,13 @@
+import { exceptionClass } from "../alerts";
+import { isUnexplainedLoss } from "../db/errors";
+import { retireHomeGuestCache } from "../home-cache";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
   PROFILE_OPENED_AT_FIELD,
   profileTrapTripped,
 } from "../islands/contracts-member-profile";
+import { LeaderboardSyncPending } from "./leaderboard-preference";
 import { SNOWFLAKE, type Verdict } from "./routes-shared";
 import type { ProfileFormValues } from "./presentation";
 import type { MemberView, ProfileStore } from "./store";
@@ -58,6 +62,24 @@ export async function admitProfilePatch(
   return { kind: "owner", id: viewer.id } as const;
 }
 
+function possiblyCommitted(error: unknown): boolean {
+  if (error instanceof LeaderboardSyncPending) return true;
+  for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+    if (isUnexplainedLoss(error)) return true;
+  }
+  return false;
+}
+
+async function announceProfileChange(): Promise<void> {
+  try {
+    await retireHomeGuestCache();
+  } catch (error) {
+    console.warn("Could not notify live pages of a profile change.", {
+      exception: exceptionClass(error),
+    });
+  }
+}
+
 export async function saveProfilePatch(
   owner: string,
   body: unknown,
@@ -80,8 +102,11 @@ export async function saveProfilePatch(
     try {
       await store.save(owner, result.attrs);
     } catch (error) {
+      // A lost database reply or pending Discord receipt can follow a committed choice.
+      if (possiblyCommitted(error)) await announceProfileChange();
       return { kind: "saveFailed", error };
     }
+    await announceProfileChange();
   }
   return { kind: "saved", body: { saved: true, message: PROFILE_COPY.saved } };
 }
