@@ -99,7 +99,21 @@ function sourceFiles(dir: string): string[] {
 type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
 const COOKIES = "Secure cookies protect sign-in";
+const GAME_LIST_EXPIRY =
+  "Wishlist entries and saved game editions are eligible for automatic removal";
 const CLAIMS: Claim[] = [
+  {
+    label: "Saved edition browser cookie",
+    anchor: "Each saved edition uses a signed cookie",
+    phrase: `${GUEST_GAMES_TTL_SECONDS / 86_400} days`,
+    pin: "GUEST_GAMES_TTL_SECONDS, src/games/guest-games-route.ts",
+  },
+  {
+    label: "Game list inactivity",
+    anchor: GAME_LIST_EXPIRY,
+    phrase: `you have gone more than ${ACCOUNT_GAME_RETENTION_MONTHS} months without signing in`,
+    pin: "ACCOUNT_GAME_RETENTION_MONTHS, src/jobs/retention.ts",
+  },
   {
     label: "Rate-limit counters",
     anchor: "Counters used to limit requests",

@@ -20,7 +20,7 @@ describe("deletion-exception inventory", () => {
   it("names what website and bot deletion each cover", () => {
     const deletion = deletionSection(POLICY_MARKDOWN);
     expect(deletion).toContain(
-      "Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details and price alerts.",
+      "Website deletion covers your member profile, event responses, sessions, latest sign-in date, join attempts, preferences, linked account details, game lists, editions saved to your account and price alerts.",
     );
     expect(deletion).toContain(
       "Bot deletion covers your activity, scores, room and lobby records, music and preferences in that server.",
@@ -62,9 +62,9 @@ describe("deletion-exception inventory", () => {
   });
 
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(19);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v19.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+    expect(POLICY_VERSION).toBe(20);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v20.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,
