@@ -197,6 +197,9 @@ jobs:
         with:
           fetch-depth: 2
 
+      - name: Trust checkout directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
 
@@ -227,8 +230,8 @@ jobs:
         run: |
           before=$(date +%s)
           pg_before=$(PGPASSWORD=ci psql -XAt -h vitest-postgres-1 -U postgres -d postgres -c "SELECT floor(extract(epoch from clock_timestamp()))::bigint")
+          printf '%s\n' "$before" > "$RUNNER_TEMP/test-later-clock-before"
           nsenter -t 1 -m -u -i -n -p -- bash -c "systemctl stop chrony chronyd systemd-timesyncd 2>/dev/null || true; timedatectl set-ntp false 2>/dev/null || true; date -s '+400 days'"
-          echo "moved=true" >> "$GITHUB_OUTPUT"
           after=$(date +%s)
           pg_after=$(PGPASSWORD=ci psql -XAt -h vitest-postgres-1 -U postgres -d postgres -c "SELECT floor(extract(epoch from clock_timestamp()))::bigint")
           test $(( (after - before) / 86400 )) -eq 400
@@ -246,11 +249,22 @@ jobs:
           echo $? > "$RUNNER_TEMP/test-later.exit"
 
       - name: Restore the clock
-        if: always() && steps.clock.outputs.moved == 'true'
-        run: nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'
+        id: restore
+        if: always() && steps.affected.outputs.has_tests == 'true' && steps.clock.outcome != 'skipped'
+        run: |
+          if [ -f "$RUNNER_TEMP/test-later-clock-before" ]; then
+            before="$(cat "$RUNNER_TEMP/test-later-clock-before")"
+            now="$(date +%s)"
+            if [ $(( (now - before) / 86400 )) -ge 1 ]; then
+              nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'
+              restored="$(date +%s)"
+              delta=$(( restored - before ))
+              test "$delta" -ge -3600 && test "$delta" -le 3600
+            fi
+          fi
 
       - name: Report results
-        if: always() && steps.affected.outputs.has_tests == 'true'
+        if: always() && steps.affected.outputs.has_tests == 'true' && steps.restore.outcome == 'success'
         run: |
           code="$(cat "$RUNNER_TEMP/test-later.exit" 2>/dev/null || echo 1)"
           bash ci/test-later.sh report "$RUNNER_TEMP/test-later.log" "$code"

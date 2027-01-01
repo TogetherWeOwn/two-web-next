@@ -21,10 +21,7 @@ is_intentional_real_clock() {
 
 list_affected() {
   local base="${1:-HEAD^1}" raw line
-  if ! git rev-parse --verify "${base}^{commit}" >/dev/null 2>&1; then
-    echo "test-later: base commit $base unavailable; skipping." >&2
-    return 0
-  fi
+  git rev-parse --verify "${base}^{commit}" >/dev/null
   if [ -z "$(git diff --name-only --diff-filter=d "$base" HEAD -- src test bin tail web/src lib drizzle assets public ci)" ]; then
     echo "test-later: no source or test changed against $base." >&2
     return 0

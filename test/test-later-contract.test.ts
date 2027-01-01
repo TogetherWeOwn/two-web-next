@@ -35,11 +35,22 @@ describe("400-days-ahead test gate (#3861)", () => {
   it("excludes test/security-txt.test.ts on purpose while keeping CI read-only and secret-free", () => {
     const script = readFileSync("ci/test-later.sh", "utf8");
     expect(script).toContain('"test/security-txt.test.ts"');
+    expect(script).not.toContain("base commit $base unavailable; skipping");
+
+    const missingBase = spawnSync("bash", ["ci/test-later.sh", "list", "nonexistent-ref-3861"], {
+      encoding: "utf8",
+    });
+    expect(missingBase.status).not.toBe(0);
 
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(workflow).toMatch(/^\s*test_later:/m);
     expect(workflow).toContain("name: Test 400 days ahead");
+    expect(workflow.indexOf('safe.directory "$GITHUB_WORKSPACE"')).toBeLessThan(
+      workflow.indexOf("ci/test-later.sh list HEAD^1"),
+    );
+    expect(workflow).toContain("test-later-clock-before");
     expect(workflow).toContain("nsenter -t 1 -m -u -i -n -p -- date -s '-400 days'");
+    expect(workflow).toContain("steps.restore.outcome == 'success'");
     expect(workflow).toContain('test_later: ["test"]');
     expect(workflow).not.toMatch(/secrets\./);
   });
