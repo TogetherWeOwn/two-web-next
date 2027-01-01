@@ -133,7 +133,8 @@ function commandStart(tokens, start = 0) {
         continue;
       }
       const groupedFlockValue = wrapper === "flock" && /^-[sxunoF]+[wE]$/.test(option);
-      index += options.includes(option) || groupedFlockValue ? 2 : 1;
+      const groupedEnvValue = wrapper === "env" && /^-[iv]+[uCaP]$/.test(option);
+      index += options.includes(option) || groupedFlockValue || groupedEnvValue ? 2 : 1;
       if (option === "--") break;
     }
     if (wrapper === "env") {
@@ -356,6 +357,7 @@ function commandSubstitutionEnd(text, start, opener) {
   tokens.lastIndex = start;
   const pending = [];
   let delimiterDoc = null;
+  let braces = opener === "{" ? 1 : 0;
   let depth = 1;
   let arithmeticDepth = text[start] === "(" ? 1 : 0;
   for (let match; (match = tokens.exec(text)) !== null; ) {
@@ -398,6 +400,10 @@ function commandSubstitutionEnd(text, start, opener) {
           : commandSubstitutionEnd(text, tokens.lastIndex, raw);
       if (end === -1) return -1;
       tokens.lastIndex = end + 1;
+    } else if (braces && raw === "{") {
+      braces++;
+    } else if (braces && raw === "}") {
+      if (--braces === 0) return match.index;
     } else if (raw === "$(" || raw === "(") {
       depth++;
       if (!arithmeticDepth && text[tokens.lastIndex] === "(") arithmeticDepth = depth;
@@ -497,7 +503,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
     re = new RegExp(TOK_RE.source, "g");
   const hereDocs = [];
   let arithmeticDepth = 0;
-  let toks = [],
+  let group = null,
+    toks = [],
     line = startLine,
     cmdLine = startLine,
     join = false,
@@ -527,7 +534,8 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
   };
   const flush = (separator) => {
     finishRedirection();
-    const { index, script } = resolveInvocation(toks);
+    const { index, script } = group ? { index: -1, script: group.text } : resolveInvocation(toks);
+    group = null;
     const entry = toks[index];
     const command = entry?.value.split("/").at(-1);
     const sourcing = entry?.value === "source" || entry?.value === ".";
@@ -611,6 +619,24 @@ function tokenizeSegments(text, startLine, inheritedInput = null, arithmetic = f
           segs.push(
             ...tokenizeSegments(text.slice(start, end), line, input, raw.startsWith("$((")),
           );
+      }
+    }
+    // Defer a compound command until its trailing redirects have selected stdin.
+    if (
+      !arithmeticDepth &&
+      !arithmetic &&
+      !toks.length &&
+      !group &&
+      ((raw === "(" && text[re.lastIndex] !== "(") ||
+        (raw === "{" && /\s/.test(text[re.lastIndex])))
+    ) {
+      const end = commandSubstitutionEnd(text, re.lastIndex, raw);
+      if (end !== -1) {
+        group = { text: text.slice(re.lastIndex, end) };
+        cmdLine = line;
+        line += nl(group.text);
+        re.lastIndex = end + 1;
+        continue;
       }
     }
     // Shifts inside ((...)) and $((...)) do not introduce heredocs.
