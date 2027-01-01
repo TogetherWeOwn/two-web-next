@@ -188,14 +188,20 @@ test("a calver nightly previews its own day and counter", async () => {
 });
 
 test("nightly and preview dates stay on the run creation day across queueing and reruns", async () => {
-  const context = { repo: { owner: "example", repo: "app" }, runId: 42 };
-  for (const startedAt of ["2026-12-31T23:59:58Z", "2027-01-02T13:00:00Z"]) {
+  for (const [runId, createdAt, startedAt, expected] of [
+    [42, "2026-12-31T23:59:57Z", "2026-12-31T23:59:58Z", "20261231"],
+    [42, "2026-12-31T23:59:57Z", "2027-01-02T13:00:00Z", "20261231"],
+    [43, "2027-01-01T00:00:00Z", "2027-01-02T13:00:00Z", "20270101"],
+  ]) {
+    const context = { repo: { owner: "example", repo: "app" }, runId };
+    const calls = [];
     const getWorkflowRun = async (input) => {
-      assert.deepEqual(input, { owner: "example", repo: "app", run_id: 42 });
-      return { data: { created_at: "2026-12-31T23:59:57Z", run_started_at: startedAt } };
+      calls.push(input);
+      return { data: { created_at: createdAt, run_started_at: startedAt } };
     };
     const github = { rest: { actions: { getWorkflowRun } } };
-    assert.equal(await resolveRunDate({ github, context }), "20261231");
+    assert.equal(await resolveRunDate({ github, context }), expected);
+    assert.deepEqual(calls, [{ owner: "example", repo: "app", run_id: runId }]);
   }
 });
 
