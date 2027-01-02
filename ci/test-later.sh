@@ -62,6 +62,11 @@ list_affected() {
 
 run_affected() {
   local list_file="${1:?usage: ci/test-later.sh run <file-list>}"
+  local timeout_seconds="${TEST_LATER_TIMEOUT_SECONDS:-480}"
+  if ! [[ "$timeout_seconds" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    echo "test-later: invalid TEST_LATER_TIMEOUT_SECONDS '$timeout_seconds'." >&2
+    return 2
+  fi
   local tests=() line
   while IFS= read -r line; do
     [ -n "$line" ] && tests+=("$line")
@@ -71,7 +76,8 @@ run_affected() {
     return 0
   fi
   npm run generate:first-party
-  npx --no-install vitest run --reporter=dot "${tests[@]}"
+  timeout --signal=TERM --kill-after=30s "$timeout_seconds" \
+    npx --no-install vitest run --reporter=default "${tests[@]}"
 }
 
 report_result() {
@@ -80,7 +86,9 @@ report_result() {
   if [ -f "$log_file" ]; then
     cat "$log_file"
   fi
-  if [ "$code" -ne 0 ]; then
+  if [ "$code" -eq 124 ]; then
+    echo '::error::A 400-days-ahead test shard timed out inside the container before clock restoration. Check the last completed test above for a hang or timer tied to the shifted clock.' >&2
+  elif [ "$code" -ne 0 ]; then
     echo '::error::These tests fail 400 days from now. If the Test job passes, they depend on the real date. Pin JS clocks with vi.useFakeTimers({ toFake: ["Date"], now }) and onTestFinished(() => void vi.useRealTimers()). Build Postgres rows compared against now() or clock_timestamp() relative to Date.now().' >&2
   fi
   return "$code"
