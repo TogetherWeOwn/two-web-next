@@ -20,9 +20,15 @@ is_intentional_real_clock() {
 }
 
 list_affected() {
-  local base="${1:-HEAD^1}" shard="${2:-}" total="${3:-}" raw line changed
-  if [ -n "$shard" ] || [ -n "$total" ]; then
-    if ! [[ "$shard" =~ ^[1-9][0-9]*$ ]] || ! [[ "$total" =~ ^[1-9][0-9]*$ ]] || [ "$shard" -gt "$total" ]; then
+  local base="${1:-HEAD^1}" shard="" total="" raw line changed
+  if [ "$#" -gt 1 ]; then
+    if [ "$#" -ne 3 ]; then
+      echo "test-later: invalid shard arguments (expected: list [base] [shard total])." >&2
+      return 2
+    fi
+    shard="$2"
+    total="$3"
+    if ! [[ "$shard" =~ ^[1-9][0-9]{0,6}$ ]] || ! [[ "$total" =~ ^[1-9][0-9]{0,6}$ ]] || [ "$shard" -gt "$total" ]; then
       echo "test-later: invalid shard '$shard' of '$total' (expected 1..total)." >&2
       return 2
     fi
@@ -82,7 +88,8 @@ report_result() {
 
 case "${1:-}" in
   list)
-    list_affected "${2:-HEAD^1}" "${3:-}" "${4:-}"
+    shift
+    list_affected "$@"
     ;;
   run)
     run_affected "${2:-}"

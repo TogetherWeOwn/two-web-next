@@ -47,6 +47,9 @@ describe("400-days-ahead test gate (#3861)", () => {
       ["HEAD", "4", "3"],
       ["HEAD", "1"],
       ["HEAD", "abc", "3"],
+      ["HEAD", "9223372036854775808", "3"],
+      ["HEAD", "", ""],
+      ["HEAD", "1", "3", "extra"],
     ]) {
       const invalid = spawnSync("bash", ["ci/test-later.sh", "list", ...badShard], {
         encoding: "utf8",
