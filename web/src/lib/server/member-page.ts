@@ -1,6 +1,7 @@
-import { type Cookies, error } from "@sveltejs/kit";
+import { type Cookies, error, redirect, type RequestEvent } from "@sveltejs/kit";
 import { alertRequestError } from "../../../../src/alerts";
 import { signedCookiePairs } from "../../../../src/http/signed-cookie";
+import type { MemberPageRefusal } from "../../../../src/profiles/kit";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../../../../src/return-journey";
 
 const intended = new Set([LOGIN_INTENDED_COOKIE]);
@@ -33,4 +34,15 @@ export async function memberPageLoad<T>(
     alertRequestError(err, { method: "GET", route, requestId });
     error(503, "Member data is temporarily unavailable.");
   }
+}
+
+export function refuseMemberPage(
+  refusal: MemberPageRefusal,
+  { cookies, setHeaders }: Pick<RequestEvent, "cookies" | "setHeaders">,
+): never {
+  if (refusal.kind === "forbidden") error(403, "Forbidden");
+  if (refusal.kind === "unavailable") error(503, "Member data is temporarily unavailable.");
+  if (refusal.intendedCookie) setIntendedCookie(cookies, refusal.intendedCookie);
+  setHeaders({ "cache-control": "no-store, private", vary: "Cookie" });
+  redirect(302, refusal.location);
 }

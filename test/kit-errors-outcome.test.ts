@@ -211,14 +211,12 @@ describe("unknown and retired URLs stay 404", () => {
     }
   });
 
-  it("retired /members stays a session-free 404, never a 410 or login bounce", async () => {
+  it("retired /members/ stays a session-free 404, never a 410 or login bounce", async () => {
     const app = (await import("./app")).default;
-    for (const path of ["/members", "/members/"]) {
-      const res = await app.request(path, {}, env);
-      expect(res.status).toBe(404);
-      expect(await res.text()).toContain("We cannot find that page");
-      expect(res.headers.get("set-cookie")).toBeNull();
-    }
+    const res = await app.request("/members/", {}, env);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toContain("We cannot find that page");
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 });
 

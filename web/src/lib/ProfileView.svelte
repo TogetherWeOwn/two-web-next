@@ -418,7 +418,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         <section class="profile-privacy" aria-labelledby="profile-privacy-heading">
           <h3 id="profile-privacy-heading">Privacy</h3>
           <label class="profile-field profile-switch">
-            <span>Hide me from the member leaderboard</span>
+            <span>Hide me from the leaderboard and member list</span>
             <input
               id={PROFILE_FIELD_IDS.leaderboard_opt_out}
               name="leaderboard_opt_out"

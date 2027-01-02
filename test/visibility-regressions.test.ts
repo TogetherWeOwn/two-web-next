@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import { events, rsvps } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberGameLists, profiles, users } from "../src/db/schema";
 import { factsFor, type LiveFeed } from "../src/discord-live/feed";
+import { LOGIN_INTENDED_COOKIE } from "../src/return-journey";
 import { STAGING_APP_URL } from "../src/qa";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -119,6 +121,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
     "game-reviews/[slug]/form/+server.ts",
     "game-reviews/[slug]/reports/+server.ts",
     "leaderboards/members/+page.server.ts",
+    "members/+page.server.ts",
     "members/[user]/+page.server.ts",
     "members/[user]/+server.ts",
     "profile/+page.server.ts",
@@ -198,7 +201,7 @@ const KIT_ROUTES_BY_VISIBILITY: Record<VisibilityClass, readonly string[]> = {
   ],
 };
 
-type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore };
+type TestEnv = EnvWithAdminDb & { SESSION_STORE?: SessionStore; BOT_READS?: unknown };
 
 type CookieJar = {
   get: (name: string) => string | undefined;
@@ -250,6 +253,12 @@ function baseEnv(overrides: Partial<TestEnv> = {}): TestEnv {
     ...overrides,
   };
 }
+
+const botReads = (answer: unknown[] | Error) =>
+  drizzle(async () => {
+    if (answer instanceof Error) throw answer;
+    return { rows: answer };
+  });
 
 function setRuntimeEnv(next: TestEnv): void {
   globalState[ENV_KEY] = next;
@@ -426,27 +435,38 @@ async function bundleKitModule<T>(entryRel: string): Promise<T> {
 let hooksMod: KitHooksModule;
 let profileLoad: KitLoadFn;
 let memberPageLoad: KitLoadFn;
+let memberListLoad: KitLoadFn;
 let memberPatch: KitRequestHandler;
 let eventDetailLoad: KitLoadFn;
 let eventDetailJsonGet: KitRequestHandler;
 let queuePreviewGet: KitRequestHandler;
 
 beforeAll(async () => {
-  const [hooks, profile, memberPage, memberEndpoint, eventDetail, eventJson, queuePreview] =
-    await Promise.all([
-      bundleKitModule<KitHooksModule>("web/src/hooks.server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/profile/+page.server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/[user]/+page.server.ts"),
-      bundleKitModule<{ PATCH: KitRequestHandler }>("web/src/routes/members/[user]/+server.ts"),
-      bundleKitModule<{ load: KitLoadFn }>("web/src/routes/e/[key]/+page.server.ts"),
-      bundleKitModule<{ GET: KitRequestHandler }>("web/src/routes/events/[key]/+server.ts"),
-      bundleKitModule<{ GET: KitRequestHandler }>(
-        "web/src/routes/admin/queue/failed/[id]/preview/+server.ts",
-      ),
-    ]);
+  const [
+    hooks,
+    profile,
+    memberPage,
+    memberList,
+    memberEndpoint,
+    eventDetail,
+    eventJson,
+    queuePreview,
+  ] = await Promise.all([
+    bundleKitModule<KitHooksModule>("web/src/hooks.server.ts"),
+    bundleKitModule<{ load: KitLoadFn }>("web/src/routes/profile/+page.server.ts"),
+    bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/[user]/+page.server.ts"),
+    bundleKitModule<{ load: KitLoadFn }>("web/src/routes/members/+page.server.ts"),
+    bundleKitModule<{ PATCH: KitRequestHandler }>("web/src/routes/members/[user]/+server.ts"),
+    bundleKitModule<{ load: KitLoadFn }>("web/src/routes/e/[key]/+page.server.ts"),
+    bundleKitModule<{ GET: KitRequestHandler }>("web/src/routes/events/[key]/+server.ts"),
+    bundleKitModule<{ GET: KitRequestHandler }>(
+      "web/src/routes/admin/queue/failed/[id]/preview/+server.ts",
+    ),
+  ]);
   hooksMod = hooks;
   profileLoad = profile.load;
   memberPageLoad = memberPage.load;
+  memberListLoad = memberList.load;
   memberPatch = memberEndpoint.PATCH;
   eventDetailLoad = eventDetail.load;
   eventDetailJsonGet = eventJson.GET;
@@ -497,20 +517,69 @@ describe("Kit server-route visibility completeness (M03: #1647/#3520)", () => {
   });
 });
 
-describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => {
+describe("Kit member list admission", () => {
+  it.each([
+    ["an unreadable session", { status: "unknown" }, { status: 503 }],
+    ["a guest", { status: "guest" }, { status: 302, location: "/auth/discord" }],
+    [
+      "a non-member",
+      {
+        status: "authenticated",
+        session: { userId: OUTSIDER_ID, username: OUTSIDER_NAME, member: false, moderator: false },
+      },
+      { status: 403 },
+    ],
+  ])("refuses %s before it opens the database", async (_name, locals, refusal) => {
+    const env = baseEnv({});
+    const reads = vi.fn();
+    Object.defineProperty(env, "ADMIN_DB", { get: reads });
+    setRuntimeEnv(env);
+    const { event } = makeLoadContext(`${APP}/members?q=a`, locals);
+    await expect(memberListLoad(event)).rejects.toMatchObject(refusal);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["there is no bot database", undefined],
+    ["the bot database has no list of them", botReads(new Error("no such view"))],
+    ["staff have not confirmed the list", botReads([])],
+    ["the list belongs to another server", botReads([{ guild_id: "1", member_id: null }])],
+  ])("reads no member when nobody knows who is hidden: %s", async (_name, BOT_READS) => {
+    const reads = vi.fn(async () => ({ rows: [] }));
+    setRuntimeEnv(baseEnv({ ADMIN_DB: drizzle(reads) as never, BOT_READS }));
+    const session = { userId: VIEWER_ID, username: VIEWER_NAME, member: true, moderator: false };
+    const { event } = makeLoadContext(`${APP}/members`, { status: "authenticated", session });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(memberListLoad(event)).rejects.toMatchObject({ status: 503 });
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it("brings a guest back to the same search after sign-in", async () => {
+    setRuntimeEnv(baseEnv({}));
+    const { event } = makeLoadContext(`${APP}/members?q=a`, { status: "guest" });
+    const set = vi.spyOn(event.cookies, "set");
+    await expect(memberListLoad(event)).rejects.toMatchObject({ status: 302 });
+    expect(set).toHaveBeenCalledWith(
+      LOGIN_INTENDED_COOKIE,
+      expect.stringMatching(/^\/members\?q=a\./),
+      expect.objectContaining({ httpOnly: true, secure: true, sameSite: "lax" }),
+    );
+  });
+});
+
+describe("Kit hook retired /members/ 404 boundary (M02: #420/#508/#2828)", () => {
   beforeEach(() => {
     setRuntimeEnv(baseEnv({}));
   });
 
   const emptyCookies: CookieJar = { get: () => undefined, set: () => {}, delete: () => {} };
 
-  it("returns branded 404 with no-store and noindex on /members and /members/ without redirecting", async () => {
+  it("returns branded 404 with no-store and noindex on /members/ without redirecting", async () => {
     let resolveCalls = 0;
 
     for (const [method, path] of [
-      ["GET", "/members"],
       ["GET", "/members/"],
-      ["HEAD", "/members"],
+      ["HEAD", "/members/"],
     ] as const) {
       const response = await hooksMod.handle({
         event: {
@@ -534,7 +603,7 @@ describe("Kit hook retired /members 404 boundary (M02: #420/#508/#2828)", () => 
     expect(resolveCalls).toBe(0);
   });
 
-  it("keeps /members/:user routed past the retired /members 404", async () => {
+  it("keeps /members/:user routed past the retired /members/ 404", async () => {
     const response = await hooksMod.handle({
       event: {
         request: new Request(`${APP}/members/${OWNER_ID}`),

@@ -49,7 +49,8 @@ export function routeInventory(routes: readonly Route[]): RouteInventoryEntry[] 
     else if (path === "/profile" && registrations.has("ALL /profile")) auth = "member";
     else if (path === "/leaderboards/members" && registrations.has("ALL /leaderboards/members"))
       auth = "member";
-    else if (method === "GET" && (path === "/members" || path === "/members/")) auth = "public";
+    else if (method === "GET" && path === "/members/") auth = "public";
+    else if (path === "/members" && registrations.has("ALL /members/*")) auth = "member";
     else if (path.startsWith("/members/") && registrations.has("ALL /members/*")) {
       auth = method === "PATCH" || method === "POST" ? "member-owner" : "member";
     } else if (path === "/events.json" || (method === "GET" && path === "/events/:key"))
@@ -167,7 +168,7 @@ export const hookGates = [
   "/members/*",
   "/profile",
 ];
-export const retiredMembers = ["/members", "/members/"];
+export const retiredMembers = ["/members/"];
 
 export function siteRoutes(): Route[] {
   const pages = [

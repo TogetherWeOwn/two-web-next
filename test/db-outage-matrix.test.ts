@@ -81,7 +81,6 @@ const MATRIX: Case[] = [
   { method: "GET", route: "/auth/discord/callback", status: 302, location: "/?n=signin_failed" },
   { method: "GET", route: "/auth/status", status: 200, format: "json" },
   { method: "GET", route: "/auth/recover", status: 200, format: "html" },
-  { method: "GET", route: "/members", status: 404, format: "html" },
   { method: "GET", route: "/members/", status: 404, format: "html" },
   { method: "GET", route: "/join/discord", status: 503, format: "html" },
   { method: "GET", route: "/join/callback", status: 503, format: "html" },
@@ -197,7 +196,7 @@ const MATRIX: Case[] = [
     format: "html",
   },
   { method: "GET", route: "/leaderboards/members", status: 503, actor: "member", format: "html" },
-  ...["/profile", "/members/:user"].map((route) => ({
+  ...["/profile", "/members", "/members/:user"].map((route) => ({
     method: "GET",
     route,
     status: 503,

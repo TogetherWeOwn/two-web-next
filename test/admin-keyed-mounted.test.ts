@@ -177,6 +177,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       "join-funnel",
       "going-counts",
       "roster-count",
+      "directory-count",
+      "directory-confirm-visible",
       "search-widget",
       "timeouts",
     ] as const)(

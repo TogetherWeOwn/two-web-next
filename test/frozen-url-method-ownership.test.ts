@@ -1,6 +1,5 @@
 // route-inventory: GET /login
 // route-inventory: GET /community
-// route-inventory: GET /members
 // route-inventory: GET /members/
 // route-inventory: GET /auth/discord
 // route-inventory: GET /auth/discord/callback
@@ -162,7 +161,6 @@ describe("no API, feed, ops, alias or retired path is Kit-swallowed", () => {
     { method: "POST", path: "/__probe/voice-move/session" },
     { method: "GET", path: "/login" },
     { method: "GET", path: "/community" },
-    { method: "GET", path: "/members" },
     { method: "GET", path: "/members/" },
     { method: "GET", path: "/auth/discord" },
     { method: "GET", path: "/auth/discord/redirect" },
@@ -272,9 +270,9 @@ describe("frozen Hono behavior without a database", () => {
     expect(res.headers.get("location")).toBe("/?n=signin_failed");
   });
 
-  it.each(["/members", "/members/"])("keeps retired %s a 404 for guests", async (path) => {
+  it("keeps retired /members/ a 404 for guests", async () => {
     const { env } = fixture();
-    const res = await request(path, env);
+    const res = await request("/members/", env);
     expect(res.status).toBe(404);
     expect(res.headers.get("set-cookie")).toBeNull();
   });

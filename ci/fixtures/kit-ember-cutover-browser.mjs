@@ -14,7 +14,7 @@ export const EMBER_FIXTURE_ORIGIN = "https://two-web-kit-cutover-proof-1-1.fixtu
 export const EMBER_FIXTURE_GUILD = "900000000000001373";
 const viewerId = "900000000000001374";
 const viewer = "Synthetic Ember Viewer";
-const documents = new Set(["/", "/events", "/join", "/members"]);
+const documents = new Set(["/", "/events", "/join", "/members/"]);
 const joinPath = "/join?next=%2Fevents";
 const immutableStylesheet = /^\/_app\/immutable\/assets\/[\w.-]+\.[\w-]+\.css$/;
 const sharedLogo = "/logo.svg";
@@ -193,9 +193,9 @@ async function guestJourney(page, renderer) {
   if (renderer === "kit")
     await expect(page.getByRole("heading", { name: "Join with one sign-in" })).toBeVisible();
 
-  const directory = await page.goto("/members");
-  await assertDocument(page, directory, "/members", "kit", 404);
-  assert.equal(await directory.headerValue("set-cookie"), null, "/members sets no cookie");
+  const retired = await page.goto("/members/");
+  await assertDocument(page, retired, "/members/", "kit", 404);
+  assert.equal(await retired.headerValue("set-cookie"), null, "/members/ sets no cookie");
   await expect(page.getByRole("heading", { name: "We cannot find that page" })).toBeVisible();
   await follow(page, page.getByTestId("error-home"), "/", renderer);
 }

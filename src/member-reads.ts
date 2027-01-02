@@ -24,6 +24,8 @@ export type NonSensitiveRead =
   | "leaderboard-hides-revision"
   | "going-counts"
   | "roster-count"
+  | "directory-count"
+  | "directory-confirm-visible"
   | "search-widget"
   | "timeouts";
 type ReadPermit = {

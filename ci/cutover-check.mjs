@@ -51,6 +51,7 @@ export const URL_CASES = [
   { frozen: ".ics", path: "/events/{key}.ics", status: 200 },
   { frozen: ".rss", path: "/events.rss", status: 200 },
   { frozen: "/profile", path: "/profile", status: 302, redirect: "/auth/discord" },
+  { frozen: "/members", path: "/members", status: 302, redirect: "/auth/discord" },
   { frozen: "/members/{user}", path: "/members/{user}", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin", status: 302, redirect: "/auth/discord" },
   { frozen: "/admin/*", path: "/admin/events", status: 302, redirect: "/auth/discord" },
@@ -61,7 +62,6 @@ export const URL_CASES = [
   ...[
     "/about-us/",
     "/news/",
-    "/members",
     "/members/",
     "/gamipress/points/",
     "/events/month/2024-01/",

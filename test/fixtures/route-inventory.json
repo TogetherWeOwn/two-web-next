@@ -332,7 +332,7 @@
   {
     "method": "GET",
     "path": "/members",
-    "auth": "public"
+    "auth": "member"
   },
   {
     "method": "GET",

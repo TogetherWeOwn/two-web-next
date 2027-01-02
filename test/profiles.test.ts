@@ -256,14 +256,10 @@ describe("exposure matrix: who sees what (memory doubles)", () => {
     expect(html).toContain("alice");
   });
 
-  it.each([
-    ["GET", "/members"],
-    ["HEAD", "/members"],
-    ["GET", "/members/"],
-    ["HEAD", "/members/"],
-  ])(
-    "%s %s is the frozen 404 for every role, with no session read or log row",
-    async (method, path) => {
+  it.each(["GET", "HEAD"])(
+    "%s /members/ is the frozen 404 for every role, with no session read or log row",
+    async (method) => {
+      const path = "/members/";
       const { app, sessions, store, log } = harness();
       const getSession = vi.spyOn(sessions, "get");
       const find = vi.spyOn(store, "find");

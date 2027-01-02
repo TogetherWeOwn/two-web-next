@@ -91,8 +91,8 @@ path/pattern in the URL-freeze tables. Adding an unmapped row fails the checker
 and selftest. Method-prefixed registrations in the separate mounted inventory
 (e.g. `ALL /*`, `GET /admin/events/:key`, `POST /events`) belong to
 `test/route-inventory.test.ts`, not this guest-GET gate; no write probes are added. Concrete checks include guest `/events.json` 401, guest
-`/profile`, `/members/{user}` and admin 302s to `/auth/discord` (bare
-`/members` and `/members/` are retired 404s), `/join/callback` 200 recovery
+`/profile`, `/members`, `/members/{user}` and admin 302s to `/auth/discord`
+(`/members/` is a retired 404), `/join/callback` 200 recovery
 without a code, login callback 302 to `/?n=signin_failed`, and 404s for retired
 WordPress/PHP/Livewire surfaces and removed Next diagnostics (`/health`,
 `/healthz`, `/db-ping`) in both phases. `/up` is the sole health endpoint;

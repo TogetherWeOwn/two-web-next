@@ -37,7 +37,7 @@ const families = [
   ["admin", "API-5", 22],
   ["auth", "API-6", 9],
   ["event-writes", "API-7", 10],
-  ["member-writes", "API-8", 4],
+  ["member-writes", "API-8", 3],
   ["machine", "API-9", 3],
 ];
 const fallbackKeys = [
@@ -77,7 +77,7 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
   it("accounts for separately classified endpoints, method fallbacks, middleware and assets", () => {
     const names = new Set(families.map(([family]) => family));
     const tagged = rows.filter((row) => row.kind === "endpoint" && row.family !== null);
-    expect(tagged).toHaveLength(83);
+    expect(tagged).toHaveLength(82);
     for (const row of tagged) {
       expect(names.has(row.family), routeKey(row)).toBe(true);
       expect(methods).toContain(row.method);

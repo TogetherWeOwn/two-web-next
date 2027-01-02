@@ -1,17 +1,20 @@
 <script lang="ts">
-let { name, src, compact = false }: { name: string; src?: string; compact?: boolean } = $props();
-let failedSrc = $state<string>();
+let {
+  name,
+  src,
+  srcset,
+  compact = false,
+}: { name: string; src?: string; srcset?: string; compact?: boolean } = $props();
 let initials = $derived([...name].slice(0, 2).join("").toUpperCase());
 let color = $derived(
   [...name].reduce((hash, char) => (31 * hash + (char.codePointAt(0) ?? 0)) % 12, 0),
 );
 </script>
 
-<span class="directory-avatar" class:compact data-tone={color} aria-hidden="true">
-  {initials}
-  {#if src && src !== failedSrc}
-    <img {src} alt="" loading="lazy" onerror={() => { failedSrc = src; }} />
-  {/if}
+<!-- avatar.js or live.js takes a picture that fails to load away, so the initials below it show. -->
+<span class="directory-avatar" class:compact data-tone={color} data-avatar="" aria-hidden="true">
+  <span data-avatar-initial="">{initials}</span>
+  {#if src}<img {src} {srcset} alt="" loading="lazy" />{/if}
 </span>
 
 <style>
@@ -40,6 +43,6 @@ let color = $derived(
   [data-tone="10"] { background-color: var(--two-color-avatar-10); }
   [data-tone="11"] { background-color: var(--two-color-avatar-11); }
   .compact { inline-size: var(--two-size-avatar-md); block-size: var(--two-size-avatar-md); }
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--two-color-bg-raised); }
   @media (forced-colors: active) { .directory-avatar { border: 1px solid CanvasText; } }
 </style>

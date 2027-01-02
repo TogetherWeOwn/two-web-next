@@ -102,7 +102,9 @@ test("games and member profile consume the shared Ember palette and control stat
         }
       }
       await open("?owner");
-      const privacy = page.getByRole("checkbox", { name: "Hide me from the member leaderboard" });
+      const privacy = page.getByRole("checkbox", {
+        name: "Hide me from the leaderboard and member list",
+      });
       await expect(privacy).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
       await expect(privacy).toHaveCSS("border-top-style", "solid");
       await expect(privacy).toHaveCSS("border-top-width", "1px");

@@ -4,7 +4,7 @@ import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../src/return-journe
 import { env, SUBJECT } from "./helpers/member-data";
 import site from "./helpers/site-app";
 
-it.each(["/profile", "/members/" + SUBJECT.userId, "/leaderboards/members"])(
+it.each(["/profile", "/members", "/members/" + SUBJECT.userId, "/leaderboards/members"])(
   "preserves and clears the guest destination on %s",
   async (path) => {
     const visit = async (target: string, cookie?: string) => {

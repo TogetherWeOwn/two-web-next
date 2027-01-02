@@ -187,7 +187,7 @@ not automatically classified or authorized by a keyed permit. Only the final
 audit sink exits capture, and its failed INSERT still refuses contents.
 
 Explicit non-sensitive classifications permit mapped event/featured records and
-fixed funnel, going-count, search-widget and timeout SQL shapes. The dashboard's
+fixed funnel, going-count, directory-count, search-widget and timeout SQL shapes. The dashboard's
 connection-scoped 60-second funnel cache and parallel bounded analytics reads
 remain intact; a cold funnel fill classifies both transaction-local timeout setup
 and the aggregate. Its route fixtures use real Drizzle builders/session observation

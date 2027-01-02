@@ -3,7 +3,7 @@ import app from "./app";
 import { parseArgs, runChecks } from "../ci/cutover-check.mjs";
 
 const leaves = ["/about", "/faq", "/rules", "/privacy"];
-const retiredPaths = ["/health", "/healthz", "/db-ping", "/members", "/members/"];
+const retiredPaths = ["/health", "/healthz", "/db-ping", "/members/"];
 
 for (const phase of ["before", "after"]) {
   it(`${phase} URL gates accept actual retired-path 404s without database bindings`, async () => {

@@ -256,6 +256,7 @@ test("pins the shipped parity ownership inventory including the administrator re
     "/admin/join-attempts/:id",
     "/auth/recover",
     "/profile",
+    "/members",
     "/members/:user",
     "/hotzones",
     "/hotzones/joins",

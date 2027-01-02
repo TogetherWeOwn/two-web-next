@@ -154,7 +154,7 @@ describe("Kit authenticated public-member profile output", () => {
     expect(html).toContain('name="robots" content="noindex, nofollow"');
     expect(html).not.toContain("Edit your profile");
     expect(html).not.toContain("leaderboard_opt_out");
-    expect(html).not.toContain("Hide me from the member leaderboard");
+    expect(html).not.toContain("Hide me from the leaderboard and member list");
     expect(html).not.toContain(viewerId);
     expect(leaksViewerIdentity(html)).toBe(false);
   });

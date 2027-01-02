@@ -66,7 +66,7 @@ describe("Ember header", () => {
 
   it("gives members their boards, name and sign-out instead of Join", () => {
     const html = shell({}, { viewer: member });
-    expect(primary(html)).toEqual(["Events", "Ladder", "Hot zones", "About"]);
+    expect(primary(html)).toEqual(["Events", "Ladder", "Members", "Hot zones", "About"]);
     expect(links(html, "Account")).toEqual([{ href: "/profile", text: "Vic", current: undefined }]);
     expect(header(html)).toMatch(/<form method="post" action="\/logout">[\s\S]*Sign out/);
     expect(header(html)).not.toContain('href="/join"');

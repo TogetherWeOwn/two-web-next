@@ -35,7 +35,7 @@ import {
 } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-const PROFILE_READS = ["/profile", "/members/:user", "/leaderboards/members"];
+const PROFILE_READS = ["/profile", "/members", "/members/:user", "/leaderboards/members"];
 const ADMIN_REDIRECTS = [
   "/events/create",
   "/events/:key/edit",
@@ -88,7 +88,6 @@ const OTHER_READS = [
   "/community",
   "/auth/status",
   "/auth/recover",
-  "/members",
   "/members/",
   "/events",
   "/events/past",

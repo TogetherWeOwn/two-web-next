@@ -191,6 +191,7 @@
   }
   .ember-account {
     gap: 12px;
+    min-width: 0; /* a long name is cut short before the page gets wider */
     margin-left: auto;
   }
   .ember-shell .ember-account :is(a, button) {
