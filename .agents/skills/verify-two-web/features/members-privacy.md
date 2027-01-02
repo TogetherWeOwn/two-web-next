@@ -19,7 +19,7 @@ Members can search the member directory, view the events leaderboard, and hide t
 
 Preconditions:
 
-- `$ctl doctor --state "$run"` returns `ok: true` with the baseline seed (`zxq-directoryprobe`, `w15-member`, and `w15-moderator` visible and ranked).
+- `$ctl doctor --state "$run"` returns `ok: true` with the baseline seed (`zxq-directoryprobe` and `w15-member` visible and ranked on the events board; `w15-moderator` visible in the directory).
 - Start from a clean seed (`$ctl reset --state "$run"`).
 
 - **Guest gate.** Run `"$ctl" fetch --state "$run" --actor guest --no-redirect "/members"` and `"$ctl" fetch --state "$run" --actor guest --no-redirect "/leaderboards/members"`. Confirm both return `status: 302`, `location: "/auth/discord"`, and an empty body.

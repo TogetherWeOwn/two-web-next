@@ -82,13 +82,14 @@ async function timeNames(title, cases) {
 }
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
-const botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
 const { db } = database;
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
 const client = postgres(url.href, { max: 1 });
 let addresses = 0;
+let botDatabase;
 try {
+  botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
   await seed(db);
   await db.insert(users).values([ANA, BO, CY, DI]);
   await db.insert(profiles).values([ANA, BO, CY, DI].map(({ id }) => ({ userId: id })));
@@ -327,6 +328,6 @@ try {
   });
 } finally {
   await client.end();
-  await botDatabase.dispose();
+  await botDatabase?.dispose();
   await database.dispose();
 }

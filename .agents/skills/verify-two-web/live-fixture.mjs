@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { botFeed, feedRequest, GUILD } from "../../../test/fixtures/discord-live.ts";
 import { testDatabaseUrl } from "../../../test/helpers/member-data-db.ts";
@@ -6,7 +6,8 @@ import { cookieFor } from "../../../test/helpers/member-data.ts";
 
 export async function createBotHideDatabase(rawDatabaseUrl, guildId = GUILD) {
   const baseUrl = testDatabaseUrl(rawDatabaseUrl);
-  const dbName = `two_web_next_tog${Date.now()}${randomInt(100, 999)}`;
+  const entropy = String(randomBytes(4).readUInt32BE(0)).padStart(10, "0");
+  const dbName = `two_web_next_tog${Date.now()}${process.pid}${entropy}`;
   const adminUrl = new URL(baseUrl.href);
   adminUrl.pathname = "/postgres";
   const dbUrl = new URL(baseUrl.href);

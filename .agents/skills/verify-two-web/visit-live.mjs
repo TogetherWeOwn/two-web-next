@@ -35,7 +35,6 @@ const setVoice = (people) => (picture) => {
 const others = ["900000000000000301", "900000000000000302", "900000000000000303"];
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
-const botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
 const client = postgres(url.href, { max: 1 });
@@ -43,7 +42,9 @@ const client = postgres(url.href, { max: 1 });
 const PACED = { timeout: 12_000 };
 const delays = {};
 let addresses = 0;
+let botDatabase;
 try {
+  botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
   await seed(database.db);
   await client`UPDATE events SET capacity = 10 WHERE event_key = ${EVENT_KEY}`;
   const sessions = createPostgresSessionStore(client);
@@ -340,6 +341,6 @@ try {
   for (const [name, values] of Object.entries(delays))
     console.log(`${values.join(" / ")} ms`, name);
   await client.end();
-  await botDatabase.dispose();
+  await botDatabase?.dispose();
   await database.dispose();
 }
