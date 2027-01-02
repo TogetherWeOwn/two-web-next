@@ -87,9 +87,8 @@ describe("migration history pin", () => {
     };
     expect(journal.entries.map((entry) => entry.tag)).toContain(tag);
 
-    const snapshot = JSON.parse(
-      await readRoot(`drizzle/meta/${tag.split("_")[0]}_snapshot.json`),
-    ) as {
+    const latestPrefix = journal.entries.at(-1)!.tag.split("_")[0];
+    const snapshot = JSON.parse(await readRoot(`drizzle/meta/${latestPrefix}_snapshot.json`)) as {
       tables: Record<
         string,
         {

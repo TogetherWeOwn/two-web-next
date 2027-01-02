@@ -21,16 +21,15 @@ it.each([false, true])(
   (laterMigration) => {
     const root = fileURLToPath(new URL("../", import.meta.url));
     const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
-    const previous = readJson("drizzle/meta/1013_snapshot.json");
-    const current = readJson("drizzle/meta/1014_snapshot.json");
-    expect(current.prevId).toBe(previous.id);
+    const journal = readJson("drizzle/meta/_journal.json");
+    const latestPrefix = journal.entries.at(-1).tag.split("_")[0];
+    const current = readJson(`drizzle/meta/${latestPrefix}_snapshot.json`);
     expect(current.tables["public.events"].columns.ics_sequence).toMatchObject({
       name: "ics_sequence",
       type: "bigint",
       notNull: true,
       default: "0",
     });
-    const journal = readJson("drizzle/meta/_journal.json");
 
     const scratch = mkdtempSync(
       join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "ics-schema-"),

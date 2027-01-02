@@ -21,14 +21,13 @@ const prefix = [
 ] as const;
 
 describe("dormant migration prefix", () => {
-  it("pins the SQL bytes, lock entries and ordered cumulative snapshot chain", () => {
+  it("pins the SQL bytes, lock entries and journal order", () => {
     const journal = JSON.parse(read("drizzle/meta/_journal.json")) as {
       entries: { idx: number; tag: string; when: number }[];
     };
     const lock = JSON.parse(read("migrations.lock")) as {
       migrations: { path: string; sha256: string }[];
     };
-    let previous = JSON.parse(read("drizzle/meta/1033_snapshot.json")).id as string;
     let previousTime = journal.entries.find((entry) => entry.idx === 33)!.when;
     for (const [index, [tag, hash]] of prefix.entries()) {
       const path = `drizzle/${tag}.sql`;
@@ -40,17 +39,15 @@ describe("dormant migration prefix", () => {
       expect(entry.idx).toBe(34 + index);
       expect(entry.when).toBeGreaterThan(previousTime);
       previousTime = entry.when;
-      const snapshot = JSON.parse(read(`drizzle/meta/${tag.slice(0, 4)}_snapshot.json`)) as {
-        id: string;
-        prevId: string;
-      };
-      expect(snapshot.prevId).toBe(previous);
-      previous = snapshot.id;
     }
   });
 
-  it("retains the declarations in the cumulative schema", () => {
-    const snapshot = JSON.parse(read("drizzle/meta/1036_snapshot.json")) as {
+  it("retains the declarations in the latest cumulative schema snapshot", () => {
+    const journal = JSON.parse(read("drizzle/meta/_journal.json")) as {
+      entries: { tag: string }[];
+    };
+    const latestPrefix = journal.entries.at(-1)!.tag.split("_")[0];
+    const snapshot = JSON.parse(read(`drizzle/meta/${latestPrefix}_snapshot.json`)) as {
       tables: Record<
         string,
         {

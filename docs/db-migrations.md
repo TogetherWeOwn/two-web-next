@@ -119,9 +119,10 @@ hashed by this guard.
    `1015_tag` (without `.sql`), and rename its **new**
    `drizzle/meta/0017_snapshot.json` to `drizzle/meta/1015_snapshot.json` to match
    this repo's snapshot naming. Preserve the generated journal `idx`, `when`,
-   `version` and `breakpoints`, and the snapshot `id`/`prevId` chain. Do not
-   renumber/edit any historical SQL or rewrite existing journal entries or
-   snapshots. The example number is illustrative; use the next number above the highest reserved one;
+   `version` and `breakpoints`, and the snapshot `id`/`prevId` link to the prior
+   latest snapshot. Remove the superseded snapshot JSON so `drizzle/meta/` holds
+   only `_journal.json` and the latest cumulative snapshot. Do not
+   renumber/edit any historical SQL or rewrite existing journal entries. The example number is illustrative; use the next number above the highest reserved one;
    recompute it from fetched main. Commit the new SQL and matching metadata
    together, reviewing SQL and `--> statement-breakpoint` boundaries.
 4. Run `node ci/check-migration-history.mjs --write-lock`. This deterministically
