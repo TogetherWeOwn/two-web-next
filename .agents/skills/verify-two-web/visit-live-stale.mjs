@@ -11,7 +11,7 @@ import { createPostgresSessionStore } from "../../../src/sessions.ts";
 import { GUILD, KEY } from "../../../test/fixtures/discord-live.ts";
 import { createMemberDataFixture } from "../../../test/helpers/member-data-db.ts";
 import { env, EVENT_KEY, MEMBER, seed } from "../../../test/helpers/member-data.ts";
-import { signIn, startBot } from "./live-fixture.mjs";
+import { createBotHideDatabase, signIn, startBot } from "./live-fixture.mjs";
 import { driveOfflineWorker } from "./offline-worker.mjs";
 
 const { positionals, values: flags } = parseArgs({
@@ -82,6 +82,7 @@ async function timeNames(title, cases) {
 }
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
+const botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
 const { db } = database;
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
@@ -113,6 +114,7 @@ try {
     durableObjects: { LIVE_HUB: { className: "LiveHub", useSQLite: true } },
     bindings: {
       DATABASE_URL: url.href,
+      BOT_DATABASE_URL: botDatabase.url,
       SESSION_SECRET: env.SESSION_SECRET,
       DISCORD_GUILD_ID: GUILD,
       DISCORD_INVITE_URL: env.DISCORD_INVITE_URL,
@@ -325,5 +327,6 @@ try {
   });
 } finally {
   await client.end();
+  await botDatabase.dispose();
   await database.dispose();
 }

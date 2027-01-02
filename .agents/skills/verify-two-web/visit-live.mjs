@@ -18,7 +18,7 @@ import {
   seed,
   SUBJECT,
 } from "../../../test/helpers/member-data.ts";
-import { signIn, startBot } from "./live-fixture.mjs";
+import { createBotHideDatabase, signIn, startBot } from "./live-fixture.mjs";
 import { driveOfflineWorker } from "./offline-worker.mjs";
 
 const [output] = process.argv.slice(2);
@@ -35,6 +35,7 @@ const setVoice = (people) => (picture) => {
 const others = ["900000000000000301", "900000000000000302", "900000000000000303"];
 
 const database = await createMemberDataFixture(process.env.DATABASE_URL);
+const botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("search_path", database.schemaName);
 const client = postgres(url.href, { max: 1 });
@@ -52,6 +53,7 @@ try {
     durableObjects: { LIVE_HUB: { className: "LiveHub", useSQLite: true } },
     bindings: {
       DATABASE_URL: url.href,
+      BOT_DATABASE_URL: botDatabase.url,
       SESSION_SECRET: env.SESSION_SECRET,
       DISCORD_GUILD_ID: GUILD,
       DISCORD_INVITE_URL: env.DISCORD_INVITE_URL,
@@ -338,5 +340,6 @@ try {
   for (const [name, values] of Object.entries(delays))
     console.log(`${values.join(" / ")} ms`, name);
   await client.end();
+  await botDatabase.dispose();
   await database.dispose();
 }
