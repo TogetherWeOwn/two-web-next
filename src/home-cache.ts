@@ -67,9 +67,9 @@ export function onCommittedChange(announce: () => Promise<void>): void {
 }
 
 /**
- * Retire every homepage guest entry. Called after a committed featured, event
- * or RSVP mutation (never on a refusal or a rollback), so the next homepage
- * fetch in this isolate re-reads the new rows. Other isolates follow when the
+ * Retire every homepage guest entry. Called after a committed featured, event,
+ * RSVP or profile mutation, including a profile write whose commit is uncertain,
+ * so the next homepage fetch in this isolate re-reads the new rows. Other isolates follow when the
  * live hub gives them a new `eventsRev`, or at the latest when their in-memory
  * TTL (at most HOME_GUEST_CACHE_TTL_MS) lapses, the same bound
  * `src/events/anon-cache.ts` accepts. Callers must await this so the

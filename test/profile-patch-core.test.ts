@@ -2,12 +2,14 @@ import { serializeSigned } from "./helpers/signed-cookie.mjs";
 import { describe, expect, it, vi } from "vitest";
 import type { AccessSink } from "../src/access-log";
 import type { Env } from "../src/env";
+import { onCommittedChange } from "../src/home-cache";
 import {
   PROFILE_COPY,
   PROFILE_HONEY_FIELD,
   PROFILE_MIN_FILL_MS,
   type ProfileWriteBody,
 } from "../src/islands/contracts-member-profile";
+import { LeaderboardSyncPending } from "../src/profiles/leaderboard-preference";
 import { patchProfileJson, profileDraftValues, saveProfilePatch } from "../src/profiles/patch-core";
 import { profilePages } from "./helpers/profiles-app";
 import { createMemoryProfileStore } from "../src/profiles/store";
@@ -305,4 +307,30 @@ describe("dormant profile JSON PATCH core", () => {
     expect(f.readJson).not.toHaveBeenCalled();
     expect(f.save).not.toHaveBeenCalled();
   });
+});
+
+it("tells open pages to read a name again once its member's choice may have changed", async ({
+  onTestFinished,
+}) => {
+  const announce = vi.fn(async () => {});
+  onCommittedChange(announce);
+  onTestFinished(() => onCommittedChange(async () => {}));
+  const save = vi.fn(async () => {});
+  await saveProfilePatch(OWNER, { ...VALID, bio: 7 }, { save });
+  expect(announce).not.toHaveBeenCalled();
+  await saveProfilePatch(OWNER, VALID, { save });
+  expect(save).toHaveBeenCalledBefore(announce);
+  expect(announce).toHaveBeenCalledTimes(1);
+  // The site may hold the new choice even when the bot could not be told about it.
+  save.mockRejectedValueOnce(new LeaderboardSyncPending("pending"));
+  expect(await saveProfilePatch(OWNER, VALID, { save })).toMatchObject({ kind: "saveFailed" });
+  expect(announce).toHaveBeenCalledTimes(2);
+  save.mockRejectedValueOnce(new Error("rejected"));
+  expect(await saveProfilePatch(OWNER, VALID, { save })).toMatchObject({ kind: "saveFailed" });
+  expect(announce).toHaveBeenCalledTimes(2);
+  const { request } = fixture("owner");
+  expect((await request("PATCH", { ...VALID, bio: 7 })).status).toBe(422);
+  expect(announce).toHaveBeenCalledTimes(2);
+  expect((await request("PATCH")).status).toBe(200);
+  expect(announce).toHaveBeenCalledTimes(3);
 });

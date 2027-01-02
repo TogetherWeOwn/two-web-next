@@ -51,7 +51,7 @@ let tag = $derived.by(() => {
             <p class="count">{room.count} {room.count === 1 ? "person" : "people"}</p>
           </div>
           {#if room.occupants.length > 0}
-            <ul class="avatars" role="list" aria-label="Members sharing their names">
+            <ul class="avatars" role="list" aria-label="Members sharing their names" data-live-names>
               {#each room.occupants.slice(0, 4) as occupant}
                 <li title={occupant.name}>
                   <MembersDirectoryAvatar name={occupant.name} src={occupant.avatarUrl} compact />

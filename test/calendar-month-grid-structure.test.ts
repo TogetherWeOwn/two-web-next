@@ -19,7 +19,7 @@ it("keeps the month table inside the focusable region after the jump form", asyn
   const container = siblings[2]!;
   const [frame] = container.childNodes.filter(isElementNode);
   const [hint, region] = frame!.childNodes.filter(isElementNode);
-  expect(serialize(hint!)).toBe("Scroll sideways for Fri–Sun →");
+  expect(serialize(hint!)).toBe("Scroll sideways to see the full calendar");
   expect(Object.fromEntries(region!.attrs.map(({ name, value }) => [name, value]))).toMatchObject({
     role: "region",
     "aria-label": "Events calendar",
