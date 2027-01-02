@@ -1,32 +1,33 @@
 # Search the schedule
 
-A visitor can check matches in upcoming events, open a full description, and clear the search without losing the game filter.
+A visitor can search upcoming events from a saved link or the search box, inspect highlighted matches across pages and browser history, and clear the query without losing the game filter.
 
 ## Sub-features
 
-- `search-match` checks for highlights in the first upcoming card's title and excerpt.
-- `search-page` checks the excerpt highlight after Back, Forward, and reload.
-- `search-clear` removes highlights from the card on page two and keeps the selected game.
+- `search-match` highlights the search term in `<mark>` elements inside upcoming event titles and excerpts.
+- `search-page` keeps query highlights across pagination, Back, Forward, and reload.
+- `search-clear` removes `q` and highlights while preserving `game=Chess`.
+- `search-nojs` submits a new search term from the search box with JavaScript off.
 
 ## How to get to it (user POV)
 
-Open `/events?q=needle&game=Chess` from a saved link or submit a new query in the event search box.
+- Open a saved search link such as `/events?q=needle&game=Chess`.
+- Type a query in the **Search events** input on `/events` and press Enter or choose **Search**.
 
-## Driving it with Playwright
+## Driving it with two-web.mjs
 
-Preconditions: The calendar doctor passes. The [search fixture](../../../../ci/schedule-search-context-browser.test.ts) provides 21 upcoming Chess events with both search terms and no past events.
+Preconditions:
 
-```bash
-two_web_calendar schedule-search-context 'Kit schedule .*(keyboard paging|native search)' search 3
-```
+- `$ctl doctor --state "$run"` returns `ok: true` with the baseline seed (21 upcoming Chess events matching `NEEDLE` and 2 matching `BLADE`).
+- Start from a clean seed (`$ctl reset --state "$run"`).
 
-- **Saved search.** Expect 20 cards. Check that the first card highlights **NEEDLE** in its title and excerpt. Press Enter on **Full description**, then on `events-pager-next`. Check both highlights on the single card on page two.
-- **History.** Go Back, then Forward, then reload. After each step, check for **NEEDLE** highlighted in the first card's excerpt.
-- **Clear.** Click `events-search-clear`. The highlights and `q` disappear. The URL still contains `game=Chess`.
-- **Search box.** With JavaScript off, enter `blade` in `events-search` and press Enter. Expect **BLADE** highlighted in the first card's title and excerpt. Require both widths for paging and the phone case for native search in `search.log`.
+- **Saved search on page 1.** Run `"$ctl" goto --state "$run" --tab search --actor guest --viewport desktop "/events?q=needle&game=Chess"` and `"$ctl" text --state "$run" --tab search --selector "mark"`. The first 20 matching cards render with `40` highlighted `NEEDLE` marks across titles and excerpts.
+- **Page 2 and history.** Run `"$ctl" click --state "$run" --tab search --testid "events-pager-next"`, `"$ctl" wait --state "$run" --tab search --url "page=2"`, and `"$ctl" text --state "$run" --tab search --selector "mark"`. Expect `2` `NEEDLE` marks for the 21st card. Capture with `"$ctl" capture --state "$run" --tab search --out "$proof/search-page2-desktop"`. Run `"$ctl" back --state "$run" --tab search`, `"$ctl" forward --state "$run" --tab search`, and `"$ctl" reload --state "$run" --tab search`, then verify `"$ctl" text --state "$run" --tab search --selector "mark"` still reports `2` `NEEDLE` marks.
+- **Clear search.** Run `"$ctl" click --state "$run" --tab search --testid "events-search-clear"`, `"$ctl" wait --state "$run" --tab search --selector "mark" --hidden`, and `"$ctl" state --state "$run" --tab search`. The URL keeps `game=Chess` and `page=2` with `q` removed.
+- **No-JS search box at mobile width.** Run `"$ctl" goto --state "$run" --tab search-mobile --actor guest --viewport mobile --js off "/events?game=Chess"`, `"$ctl" fill --state "$run" --tab search-mobile --testid "events-search" --value "blade"`, and `"$ctl" press --state "$run" --tab search-mobile --testid "events-search" --key "Enter"`. Run `"$ctl" wait --state "$run" --tab search-mobile --url "q=blade"`, `"$ctl" text --state "$run" --tab search-mobile --selector "mark"` (expect `4` `BLADE` marks across the 2 matching cards), and `"$ctl" capture --state "$run" --tab search-mobile --out "$proof/search-blade-mobile"`.
+- **Zero errors.** Run `"$ctl" errors --state "$run"`. The error list is empty.
 
 ## Gotchas
 
-- In past event previews, a match beyond the excerpt can stay hidden in collapsed details. Open **Full description** to see it without highlighting. This applies whether the past event appears alongside upcoming events or on its own.
-- Clear keeps the current page. Expect one remaining card on page two.
-- The synthetic database does not record search analytics. The browser check covers results and navigation only.
+- Clearing a search keeps the current page number (`page=2`), so page 2 shows the remaining card rather than jumping back to page 1.
+- In past-event previews, a match beyond the excerpt can sit inside collapsed details until expanded.
