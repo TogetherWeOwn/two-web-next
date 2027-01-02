@@ -42,6 +42,21 @@ describe("400-days-ahead test gate (#3861)", () => {
     });
     expect(missingBase.status).not.toBe(0);
 
+    for (const badShard of [
+      ["HEAD", "0", "3"],
+      ["HEAD", "4", "3"],
+      ["HEAD", "1"],
+      ["HEAD", "abc", "3"],
+      ["HEAD", "9223372036854775808", "3"],
+      ["HEAD", "", ""],
+      ["HEAD", "1", "3", "extra"],
+    ]) {
+      const invalid = spawnSync("bash", ["ci/test-later.sh", "list", ...badShard], {
+        encoding: "utf8",
+      });
+      expect(invalid.status, badShard.join(" ")).toBe(2);
+    }
+
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(workflow).toMatch(/^\s*test_later:/m);
     expect(workflow).toContain("name: Test 400 days ahead");
@@ -53,6 +68,8 @@ describe("400-days-ahead test gate (#3861)", () => {
     expect(workflow).toContain("steps.restore.outcome == 'success'");
     const testLaterBlock = workflow.slice(workflow.indexOf("  test_later:\n"));
     expect(testLaterBlock).toContain("persist-credentials: false");
+    expect(testLaterBlock).toContain("shard: [1, 2, 3]");
+    expect(testLaterBlock).toContain("timeout-minutes: 25");
     expect(testLaterBlock).not.toMatch(/\bsecrets\s*[.[]/i);
     expect(workflow).toContain('test_later: ["test"]');
   });
