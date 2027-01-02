@@ -18,7 +18,7 @@ import {
   seed,
   SUBJECT,
 } from "../../../test/helpers/member-data.ts";
-import { signIn, startBot } from "./live-fixture.mjs";
+import { createBotHideDatabase, signIn, startBot } from "./live-fixture.mjs";
 import { driveOfflineWorker } from "./offline-worker.mjs";
 
 const [output] = process.argv.slice(2);
@@ -42,7 +42,9 @@ const client = postgres(url.href, { max: 1 });
 const PACED = { timeout: 12_000 };
 const delays = {};
 let addresses = 0;
+let botDatabase;
 try {
+  botDatabase = await createBotHideDatabase(process.env.DATABASE_URL, GUILD);
   await seed(database.db);
   await client`UPDATE events SET capacity = 10 WHERE event_key = ${EVENT_KEY}`;
   const sessions = createPostgresSessionStore(client);
@@ -52,6 +54,7 @@ try {
     durableObjects: { LIVE_HUB: { className: "LiveHub", useSQLite: true } },
     bindings: {
       DATABASE_URL: url.href,
+      BOT_DATABASE_URL: botDatabase.url,
       SESSION_SECRET: env.SESSION_SECRET,
       DISCORD_GUILD_ID: GUILD,
       DISCORD_INVITE_URL: env.DISCORD_INVITE_URL,
@@ -338,5 +341,6 @@ try {
   for (const [name, values] of Object.entries(delays))
     console.log(`${values.join(" / ")} ms`, name);
   await client.end();
+  await botDatabase?.dispose();
   await database.dispose();
 }
