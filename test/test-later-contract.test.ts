@@ -27,6 +27,12 @@ describe("400-days-ahead test gate (#3861)", () => {
       expect(failed.stderr).toContain("400 days from now");
       expect(failed.stderr).toContain("vi.useFakeTimers");
       expect(failed.stderr).toContain("Date.now()");
+
+      const timedOut = spawnSync("bash", ["ci/test-later.sh", "report", log, "124"], {
+        encoding: "utf8",
+      });
+      expect(timedOut.status).toBe(124);
+      expect(timedOut.stderr).toContain("timed out");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -68,8 +74,9 @@ describe("400-days-ahead test gate (#3861)", () => {
     expect(workflow).toContain("steps.restore.outcome == 'success'");
     const testLaterBlock = workflow.slice(workflow.indexOf("  test_later:\n"));
     expect(testLaterBlock).toContain("persist-credentials: false");
-    expect(testLaterBlock).toContain("shard: [1, 2, 3]");
+    expect(testLaterBlock).toContain("shard: [1, 2, 3, 4, 5, 6]");
     expect(testLaterBlock).toContain("timeout-minutes: 25");
+    expect(script).toContain("timeout --signal=TERM --kill-after=30s");
     expect(testLaterBlock).not.toMatch(/\bsecrets\s*[.[]/i);
     expect(workflow).toContain('test_later: ["test"]');
   });
